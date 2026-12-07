@@ -46,8 +46,7 @@ type Quotation = {
 export default function QuotationsPage() {
   const toast = useToast();
   const { user } = useSession();
-  const [items, setItems] = useState<Quotation[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [quoteState, setQuoteState] = useState<{ key: string; items: Quotation[] } | null>(null);
   const [filter, setFilter] = useState("");
   const [active, setActive] = useState<Quotation | null>(null);
   const [action, setAction] = useState<"quote" | "counter" | "reject" | null>(null);
@@ -55,22 +54,39 @@ export default function QuotationsPage() {
   const [busy, setBusy] = useState(false);
 
   const isSeller = user?.role === "manufacturer";
+  const fetchKey = user ? `${user.id}:${filter}` : null;
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const reload = useCallback(async () => {
+    if (!user || !fetchKey) return;
     try {
       const res = await api<{ items: Quotation[] }>("/api/quotations", { params: { status: filter } });
-      setItems(res.items);
+      setQuoteState({ key: fetchKey, items: res.items });
     } catch (e) {
+      setQuoteState({ key: fetchKey, items: [] });
       toast.error("Could not load quotations", e instanceof Error ? e.message : undefined);
-    } finally {
-      setLoading(false);
     }
-  }, [filter, toast]);
+  }, [user, fetchKey, filter, toast]);
 
   useEffect(() => {
-    if (user) load();
-  }, [user, load]);
+    if (!user || !fetchKey) return;
+    let mounted = true;
+    api<{ items: Quotation[] }>("/api/quotations", { params: { status: filter } })
+      .then((res) => {
+        if (mounted) setQuoteState({ key: fetchKey, items: res.items });
+      })
+      .catch((e) => {
+        if (mounted) {
+          setQuoteState({ key: fetchKey, items: [] });
+          toast.error("Could not load quotations", e instanceof Error ? e.message : undefined);
+        }
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [user, fetchKey, filter, toast]);
+
+  const items = fetchKey && quoteState?.key === fetchKey ? quoteState.items : [];
+  const loading = Boolean(fetchKey) && quoteState?.key !== fetchKey;
 
   async function run(nextAction: "quote" | "counter" | "reject" | "accept" | "cancel") {
     if (!active) return;
@@ -100,7 +116,7 @@ export default function QuotationsPage() {
       setAction(null);
       setActive(null);
       setForm({ price: "", message: "" });
-      load();
+      await reload();
     } catch (e) {
       toast.error("Action failed", e instanceof Error ? e.message : undefined);
     } finally {
@@ -255,11 +271,11 @@ export default function QuotationsPage() {
               <Card className="p-4">
                 {action !== "reject" && (
                   <Field label="Unit price" required>
-                    <Input type="number" min={0} step="0.01" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} />
+                    <Input type="number" min={0} step="0.01" value={form.price} onChange={(e) => setForm((prev) => ({ ...prev, price: e.target.value }))} />
                   </Field>
                 )}
                 <Field label={action === "reject" ? "Reason" : "Message"} className="mt-3" required={action === "reject"}>
-                  <Textarea rows={3} value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} placeholder={action === "reject" ? "Explain the decision…" : "Add terms, lead time or credit conditions…"} />
+                  <Textarea rows={3} value={form.message} onChange={(e) => setForm((prev) => ({ ...prev, message: e.target.value }))} placeholder={action === "reject" ? "Explain the decision…" : "Add terms, lead time or credit conditions…"} />
                 </Field>
               </Card>
             )}
