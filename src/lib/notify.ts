@@ -1,5 +1,12 @@
 import { db } from "@/db";
 import { notifications, auditLogs } from "@/db/schema";
+export {
+  parseThread,
+  parseTimeline,
+  pushTimeline,
+  type ThreadMessage,
+  type TimelineEvent,
+} from "@/lib/json-arrays";
 
 export async function notify(
   userId: number,
@@ -44,50 +51,5 @@ export async function logAudit(input: {
     });
   } catch (error) {
     console.error("[audit-failed]", error);
-  }
-}
-
-export type TimelineEvent = {
-  status: string;
-  label: string;
-  at: string;
-  by: string;
-  note?: string;
-};
-
-export function parseTimeline(raw: string | null): TimelineEvent[] {
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as TimelineEvent[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-export function pushTimeline(
-  raw: string | null,
-  event: Omit<TimelineEvent, "at">
-): TimelineEvent[] {
-  const list = parseTimeline(raw);
-  list.push({ ...event, at: new Date().toISOString() });
-  return list;
-}
-
-export type ThreadMessage = {
-  from: string;
-  role: string;
-  text: string;
-  at: string;
-  quote?: number | null;
-};
-
-export function parseThread(raw: string | null): ThreadMessage[] {
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as ThreadMessage[]) : [];
-  } catch {
-    return [];
   }
 }
