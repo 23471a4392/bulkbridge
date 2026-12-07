@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { CreditCard, Landmark, Minus, Plus, ShoppingBag, Smartphone, Trash2, Wallet } from "lucide-react";
 import { api } from "@/lib/client-api";
 import { useToast } from "@/components/providers";
@@ -47,9 +47,11 @@ export default function CartPage() {
   const router = useRouter();
   const toast = useToast();
   const { user, loading: sessionLoading, start } = useSession();
-  const [cart, setCart] = useState<Cart | null>(null);
-  const [addresses, setAddresses] = useState<Address[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [cartState, setCartState] = useState<{
+    userId: number;
+    cart: Cart | null;
+    addresses: Address[];
+  } | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [placing, setPlacing] = useState(false);
   const [addressId, setAddressId] = useState("");
@@ -60,42 +62,57 @@ export default function CartPage() {
   const [useNewAddress, setUseNewAddress] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const isBuyer = Boolean(user && user.role !== "manufacturer" && user.role !== "admin");
+
   useEffect(() => {
     start();
   }, [start]);
 
-  const load = useCallback(async () => {
-    if (!user) return;
-    setLoading(true);
-    try {
-      const [c, a] = await Promise.all([
-        api<Cart>("/api/cart"),
-        api<{ items: Address[] }>("/api/addresses"),
-      ]);
-      setCart(c);
-      setAddresses(a.items);
-      const def = a.items.find((x) => x.isDefault) ?? a.items[0];
-      setAddressId((prev) => prev || (def ? String(def.id) : ""));
-      setUseNewAddress(a.items.length === 0);
-      if (a.items.length === 0 && user) {
-        setNewAddress((n) => ({ ...n, name: user.name, phone: user.phone ?? "", line1: user.address ?? "", city: user.city ?? "", state: user.state ?? "", postalCode: user.postalCode ?? "" }));
-      }
-    } catch (e) {
-      toast.error("Could not load cart", e instanceof Error ? e.message : undefined);
-    } finally {
-      setLoading(false);
-    }
-  }, [user, toast]);
-
   useEffect(() => {
-    load();
-  }, [load]);
+    if (!user || !isBuyer) return;
+    let mounted = true;
+    Promise.all([
+      api<Cart>("/api/cart"),
+      api<{ items: Address[] }>("/api/addresses"),
+    ])
+      .then(([c, a]) => {
+        if (!mounted) return;
+        setCartState({ userId: user.id, cart: c, addresses: a.items });
+        const def = a.items.find((x) => x.isDefault) ?? a.items[0];
+        setAddressId((prev) => prev || (def ? String(def.id) : ""));
+        setUseNewAddress(a.items.length === 0);
+        if (a.items.length === 0) {
+          setNewAddress((n) => ({
+            ...n,
+            name: user.name,
+            phone: user.phone ?? "",
+            line1: user.address ?? "",
+            city: user.city ?? "",
+            state: user.state ?? "",
+            postalCode: user.postalCode ?? "",
+          }));
+        }
+      })
+      .catch((e) => {
+        if (!mounted) return;
+        setCartState({ userId: user.id, cart: null, addresses: [] });
+        toast.error("Could not load cart", e instanceof Error ? e.message : undefined);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [user, isBuyer, toast]);
+
+  const activeCart = isBuyer && user && cartState?.userId === user.id ? cartState : null;
+  const loading = isBuyer && !activeCart;
+  const cart = activeCart ? activeCart.cart : null;
+  const addresses = activeCart ? activeCart.addresses : [];
 
   async function updateQty(itemId: number, quantity: number) {
     setBusyId(itemId);
     try {
       const next = await api<Cart>("/api/cart", { method: "PATCH", body: { itemId, quantity } });
-      setCart(next);
+      setCartState((prev) => (prev ? { ...prev, cart: next } : prev));
       window.dispatchEvent(new Event("bb:refresh-counts"));
     } catch (e) {
       toast.error("Quantity not updated", e instanceof Error ? e.message : undefined);
@@ -108,7 +125,7 @@ export default function CartPage() {
     setBusyId(itemId);
     try {
       const next = await api<Cart>(`/api/cart?itemId=${itemId}`, { method: "DELETE" });
-      setCart(next);
+      setCartState((prev) => (prev ? { ...prev, cart: next } : prev));
       window.dispatchEvent(new Event("bb:refresh-counts"));
       toast.info("Removed from cart");
     } catch (e) {
