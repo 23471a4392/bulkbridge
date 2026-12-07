@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { GitCompareArrows } from "lucide-react";
 import { api } from "@/lib/client-api";
 import { Badge, Card, EmptyState, Loading, Table, TD, TH, THead, TR } from "@/components/ui";
@@ -27,31 +28,48 @@ type CompareItem = {
   tiers: Array<{ minQty: number; price: number }>;
 };
 
-export default function ComparePage() {
-  const [ids, setIds] = useState<number[]>([]);
-  const [items, setItems] = useState<CompareItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+function CompareContent() {
+  const searchParams = useSearchParams();
+  const rawIds = searchParams.get("ids") ?? "";
+  const ids = useMemo(() => {
+    const parsed = rawIds
+      .split(",")
+      .map((v) => Number(v.trim()))
+      .filter((v) => Number.isInteger(v) && v > 0);
+    return Array.from(new Set(parsed)).slice(0, 4);
+  }, [rawIds]);
+  const idsKey = ids.join(",");
+
+  const [state, setState] = useState<{
+    key: string;
+    items: CompareItem[];
+    error: string | null;
+  } | null>(null);
 
   useEffect(() => {
-    const sp = new URLSearchParams(window.location.search);
-    const parsed = (sp.get("ids") ?? "")
-      .split(",")
-      .map((v) => Number(v))
-      .filter((v) => Number.isFinite(v) && v > 0);
-    setIds(parsed);
-    if (parsed.length < 2) {
-      setLoading(false);
-      return;
-    }
-    api<{ items: CompareItem[] }>(`/api/compare?ids=${parsed.join(",")}`)
+    if (ids.length < 2) return;
+    let active = true;
+    api<{ items: CompareItem[] }>(`/api/compare?ids=${idsKey}`)
       .then((r) => {
-        setItems(r.items);
-        setError(null);
+        if (active) setState({ key: idsKey, items: r.items, error: null });
       })
-      .catch((e) => setError(e instanceof Error ? e.message : "Comparison failed"))
-      .finally(() => setLoading(false));
-  }, []);
+      .catch((e) => {
+        if (active) {
+          setState({
+            key: idsKey,
+            items: [],
+            error: e instanceof Error ? e.message : "Comparison failed",
+          });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [ids.length, idsKey]);
+
+  const loading = ids.length >= 2 && state?.key !== idsKey;
+  const items = ids.length >= 2 && state?.key === idsKey ? state.items : [];
+  const error = ids.length >= 2 && state?.key === idsKey ? state.error : null;
 
   const rows: Array<{ label: string; render: (i: CompareItem) => React.ReactNode }> = [
     { label: "Supplier", render: (i) => (<span>{i.sellerName} {i.verified && <Badge tone="emerald">Verified</Badge>}</span>) },
@@ -123,5 +141,19 @@ export default function ComparePage() {
         </Card>
       )}
     </main>
+  );
+}
+
+export default function ComparePage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="mx-auto max-w-[1400px] px-4 py-10 lg:px-8">
+          <Loading label="Building comparison…" />
+        </main>
+      }
+    >
+      <CompareContent />
+    </Suspense>
   );
 }
