@@ -36,18 +36,28 @@ export function SiteHeader() {
   const [q, setQ] = useState("");
   const [cartCount, setCartCount] = useState(0);
   const [notifCount, setNotifCount] = useState(0);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [mobileNav, setMobileNav] = useState(false);
+  const [menuPath, setMenuPath] = useState<string | null>(null);
+  const [mobilePath, setMobilePath] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
+
+  const menuOpen = menuPath === pathname;
+  const mobileNav = mobilePath === pathname;
 
   useEffect(() => {
     start();
   }, [start]);
 
   useEffect(() => {
-    setMenuOpen(false);
-    setMobileNav(false);
-  }, [pathname]);
+    if (!menuOpen && !mobileNav) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setMenuPath(null);
+        setMobilePath(null);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [menuOpen, mobileNav]);
 
   useEffect(() => {
     async function refreshCounts() {
@@ -103,21 +113,25 @@ export function SiteHeader() {
           </span>
         </Link>
 
-        <nav className="hidden items-center gap-1 lg:flex">
-          {NAV.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={cn(
-                "rounded-lg px-3 py-2 text-sm font-medium transition",
-                pathname.startsWith(item.href)
-                  ? "bg-graphite-2 text-emerald"
-                  : "text-ivory-dim hover:bg-graphite-2 hover:text-ivory"
-              )}
-            >
-              {item.label}
-            </Link>
-          ))}
+        <nav aria-label="Main navigation" className="hidden items-center gap-1 lg:flex">
+          {NAV.map((item) => {
+            const active = pathname.startsWith(item.href);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "rounded-lg px-3 py-2 text-sm font-medium transition",
+                  active
+                    ? "bg-graphite-2 text-emerald"
+                    : "text-ivory-dim hover:bg-graphite-2 hover:text-ivory"
+                )}
+              >
+                {item.label}
+              </Link>
+            );
+          })}
         </nav>
 
         <form onSubmit={submitSearch} className="ml-auto hidden max-w-sm flex-1 md:block">
@@ -168,7 +182,9 @@ export function SiteHeader() {
             <div className="relative">
               <button
                 type="button"
-                onClick={() => setMenuOpen((v) => !v)}
+                onClick={() => setMenuPath((v) => (v === pathname ? null : pathname))}
+                aria-expanded={menuOpen}
+                aria-haspopup="menu"
                 className="flex items-center gap-2 rounded-lg border border-graphite-3 bg-graphite/60 py-1.5 pr-2 pl-2.5 transition hover:border-emerald/50"
               >
                 <span className="grid h-7 w-7 place-items-center rounded-md bg-emerald/20 text-xs font-bold text-emerald">
@@ -185,8 +201,8 @@ export function SiteHeader() {
 
               {menuOpen && (
                 <>
-                  <div className="fixed inset-0 z-10" onClick={() => setMenuOpen(false)} />
-                  <div className="absolute right-0 z-20 mt-2 w-64 animate-fade-up overflow-hidden rounded-xl border border-graphite-3 bg-graphite shadow-2xl">
+                  <div className="fixed inset-0 z-10" onClick={() => setMenuPath(null)} />
+                  <div role="menu" className="absolute right-0 z-20 mt-2 w-64 animate-fade-up overflow-hidden rounded-xl border border-graphite-3 bg-graphite shadow-2xl">
                     <div className="border-b border-graphite-3 px-4 py-3">
                       <p className="truncate text-sm font-semibold text-ivory">{user.name}</p>
                       <p className="truncate text-xs text-ivory-mute">{user.email}</p>
@@ -242,7 +258,8 @@ export function SiteHeader() {
 
           <button
             type="button"
-            onClick={() => setMobileNav((v) => !v)}
+            onClick={() => setMobilePath((v) => (v === pathname ? null : pathname))}
+            aria-expanded={mobileNav}
             className="rounded-lg p-2 text-ivory-dim hover:bg-graphite-2 lg:hidden"
             aria-label="Toggle navigation"
           >
