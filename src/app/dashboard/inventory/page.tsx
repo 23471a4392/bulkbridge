@@ -41,37 +41,57 @@ type Product = {
 export default function InventoryPage() {
   const toast = useToast();
   const { user } = useSession();
-  const [items, setItems] = useState<Product[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [invState, setInvState] = useState<{ userId: number; items: Product[] } | null>(null);
   const [filter, setFilter] = useState("all");
   const [drafts, setDrafts] = useState<Record<number, { stock: string; threshold: string }>>({});
   const [savingId, setSavingId] = useState<number | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const isAuthorized = user?.role === "manufacturer" || user?.role === "admin";
+
+  const reload = useCallback(async () => {
+    if (!user || !isAuthorized) return;
     try {
       const res = await api<{ items: Product[] }>("/api/products", { params: { scope: "seller", limit: 48 } });
-      setItems(res.items);
+      setInvState({ userId: user.id, items: res.items });
       setDrafts(
         Object.fromEntries(res.items.map((p) => [p.id, { stock: String(p.stock), threshold: String(p.lowStockThreshold) }]))
       );
     } catch (e) {
+      setInvState({ userId: user.id, items: [] });
       toast.error("Could not load inventory", e instanceof Error ? e.message : undefined);
-    } finally {
-      setLoading(false);
     }
-  }, [toast]);
+  }, [user, isAuthorized, toast]);
 
   useEffect(() => {
-    if (user?.role === "manufacturer" || user?.role === "admin") load();
-  }, [user, load]);
+    if (!user || !isAuthorized) return;
+    let mounted = true;
+    api<{ items: Product[] }>("/api/products", { params: { scope: "seller", limit: 48 } })
+      .then((res) => {
+        if (!mounted) return;
+        setInvState({ userId: user.id, items: res.items });
+        setDrafts(
+          Object.fromEntries(res.items.map((p) => [p.id, { stock: String(p.stock), threshold: String(p.lowStockThreshold) }]))
+        );
+      })
+      .catch((e) => {
+        if (!mounted) return;
+        setInvState({ userId: user.id, items: [] });
+        toast.error("Could not load inventory", e instanceof Error ? e.message : undefined);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [user, isAuthorized, toast]);
+
+  const items = user && invState?.userId === user.id ? invState.items : [];
+  const loading = Boolean(isAuthorized) && invState?.userId !== user?.id;
 
   async function saveStock(p: Product) {
     const draft = drafts[p.id];
     const stock = Number(draft?.stock);
     const threshold = Number(draft?.threshold);
-    if (!Number.isFinite(stock) || stock < 0) return toast.error("Invalid stock", "Enter a non-negative number.");
-    if (!Number.isFinite(threshold) || threshold < 0) return toast.error("Invalid threshold", "Enter a non-negative number.");
+    if (!Number.isInteger(stock) || stock < 0) return toast.error("Invalid stock", "Enter a whole non-negative number.");
+    if (!Number.isInteger(threshold) || threshold < 0) return toast.error("Invalid threshold", "Enter a whole non-negative number.");
     setSavingId(p.id);
     try {
       await api("/api/products", {
@@ -83,7 +103,7 @@ export default function InventoryPage() {
         },
       });
       toast.success("Inventory updated", `${p.name}: ${stock} ${p.unit} on hand.`);
-      load();
+      await reload();
     } catch (e) {
       toast.error("Update failed", e instanceof Error ? e.message : undefined);
     } finally {
@@ -173,7 +193,12 @@ export default function InventoryPage() {
                         type="number"
                         min={0}
                         value={drafts[p.id]?.stock ?? String(p.stock)}
-                        onChange={(e) => setDrafts({ ...drafts, [p.id]: { ...drafts[p.id], stock: e.target.value } })}
+                        onChange={(e) =>
+                          setDrafts((prev) => ({
+                            ...prev,
+                            [p.id]: { stock: e.target.value, threshold: prev[p.id]?.threshold ?? String(p.lowStockThreshold) },
+                          }))
+                        }
                         className="h-9 text-right"
                       />
                     </TD>
@@ -182,7 +207,12 @@ export default function InventoryPage() {
                         type="number"
                         min={0}
                         value={drafts[p.id]?.threshold ?? String(p.lowStockThreshold)}
-                        onChange={(e) => setDrafts({ ...drafts, [p.id]: { ...drafts[p.id], threshold: e.target.value } })}
+                        onChange={(e) =>
+                          setDrafts((prev) => ({
+                            ...prev,
+                            [p.id]: { stock: prev[p.id]?.stock ?? String(p.stock), threshold: e.target.value },
+                          }))
+                        }
                         className="h-9 text-right"
                       />
                     </TD>
