@@ -5,6 +5,7 @@ import { use, useCallback, useEffect, useState } from "react";
 import {
   Banknote,
   CheckCircle2,
+  Copy,
   FileDown,
   MessageSquareQuote,
   PackageCheck,
@@ -78,31 +79,59 @@ type Detail = {
 export default function OrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const toast = useToast();
-  const [data, setData] = useState<Detail | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [orderState, setOrderState] = useState<{
+    id: string;
+    data: Detail | null;
+    error: string | null;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [payOpen, setPayOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewProduct, setReviewProduct] = useState<{ id: number; name: string } | null>(null);
   const [payForm, setPayForm] = useState({ method: "upi", upiId: "", cardNumber: "", cardName: "", cardExpiry: "", cardCvv: "", bank: "" });
 
-  const load = useCallback(() => {
-    setLoading(true);
-    api<Detail>(`/api/orders/${id}`)
-      .then((res) => { setData(res); setError(null); })
-      .catch((e) => setError(e instanceof Error ? e.message : "Order unavailable"))
-      .finally(() => setLoading(false));
+  const reload = useCallback(async () => {
+    try {
+      const res = await api<Detail>(`/api/orders/${id}`);
+      setOrderState({ id, data: res, error: null });
+    } catch (e) {
+      setOrderState({ id, data: null, error: e instanceof Error ? e.message : "Order unavailable" });
+    }
   }, [id]);
 
-  useEffect(load, [load]);
+  useEffect(() => {
+    let mounted = true;
+    api<Detail>(`/api/orders/${id}`)
+      .then((res) => {
+        if (mounted) setOrderState({ id, data: res, error: null });
+      })
+      .catch((e) => {
+        if (mounted) setOrderState({ id, data: null, error: e instanceof Error ? e.message : "Order unavailable" });
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [id]);
+
+  const loading = orderState?.id !== id;
+  const data = orderState?.id === id ? orderState.data : null;
+  const error = orderState?.id === id ? orderState.error : null;
+
+  async function copyTracking(trackingNumber: string) {
+    try {
+      await navigator.clipboard?.writeText(trackingNumber);
+      toast.success("Tracking copied", trackingNumber);
+    } catch {
+      toast.info("Tracking number", trackingNumber);
+    }
+  }
 
   async function patch(body: Record<string, unknown>, success: string) {
     setBusy(true);
     try {
       await api(`/api/orders/${id}`, { method: "PATCH", body });
       toast.success(success);
-      load();
+      await reload();
     } catch (e) {
       toast.error("Action failed", e instanceof Error ? e.message : undefined);
     } finally {
@@ -116,7 +145,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       await api("/api/payments", { method: "POST", body: { orderId: Number(id), ...payForm } });
       toast.success("Payment successful", "The supplier has been notified that funds are settled.");
       setPayOpen(false);
-      load();
+      await reload();
     } catch (e) {
       toast.error("Payment failed", e instanceof Error ? e.message : undefined);
     } finally {
@@ -252,7 +281,17 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
               {data.shipments.map((s) => (
                 <div key={s.id} className="mt-4 rounded-xl border border-graphite-3 bg-charcoal/40 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-sm font-semibold text-ivory">{s.carrier} · {s.trackingNumber}</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm font-semibold text-ivory">{s.carrier} · {s.trackingNumber}</p>
+                      <button
+                        type="button"
+                        onClick={() => copyTracking(s.trackingNumber)}
+                        className="inline-flex items-center gap-1 rounded-md border border-graphite-3 px-2 py-0.5 text-[11px] text-ivory-dim transition hover:border-emerald hover:text-emerald"
+                        aria-label={`Copy tracking number ${s.trackingNumber}`}
+                      >
+                        <Copy className="h-3 w-3" /> Copy
+                      </button>
+                    </div>
                     <StatusBadge status={s.status} label={s.status.replace(/_/g, " ")} />
                   </div>
                   <p className="mt-1 text-xs text-ivory-mute">Expected delivery {formatDateTime(s.eta)}</p>
