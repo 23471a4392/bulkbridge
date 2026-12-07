@@ -26,27 +26,46 @@ type Inquiry = {
 export default function InquiriesPage() {
   const toast = useToast();
   const { user } = useSession();
-  const [items, setItems] = useState<Inquiry[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [inquiryState, setInquiryState] = useState<{ userId: number; items: Inquiry[] } | null>(null);
   const [replies, setReplies] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState<number | null>(null);
 
   const isSeller = user?.role === "manufacturer" || user?.role === "admin";
+  const scope = isSeller ? "received" : "sent";
 
-  const load = useCallback(() => {
-    setLoading(true);
-    api<{ items: Inquiry[] }>("/api/inquiries", { params: { scope: isSeller ? "received" : "sent" } })
-      .then((r) => {
-        setItems(r.items);
-        setReplies(Object.fromEntries(r.items.map((i) => [i.id, i.reply ?? ""])));
-      })
-      .catch((e) => toast.error("Could not load inquiries", e instanceof Error ? e.message : undefined))
-      .finally(() => setLoading(false));
-  }, [isSeller, toast]);
+  const reload = useCallback(async () => {
+    if (!user) return;
+    try {
+      const r = await api<{ items: Inquiry[] }>("/api/inquiries", { params: { scope } });
+      setInquiryState({ userId: user.id, items: r.items });
+      setReplies(Object.fromEntries(r.items.map((i) => [i.id, i.reply ?? ""])));
+    } catch (e) {
+      setInquiryState({ userId: user.id, items: [] });
+      toast.error("Could not load inquiries", e instanceof Error ? e.message : undefined);
+    }
+  }, [user, scope, toast]);
 
   useEffect(() => {
-    if (user) load();
-  }, [user, load]);
+    if (!user) return;
+    let mounted = true;
+    api<{ items: Inquiry[] }>("/api/inquiries", { params: { scope } })
+      .then((r) => {
+        if (!mounted) return;
+        setInquiryState({ userId: user.id, items: r.items });
+        setReplies(Object.fromEntries(r.items.map((i) => [i.id, i.reply ?? ""])));
+      })
+      .catch((e) => {
+        if (!mounted) return;
+        setInquiryState({ userId: user.id, items: [] });
+        toast.error("Could not load inquiries", e instanceof Error ? e.message : undefined);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [user, scope, toast]);
+
+  const items = user && inquiryState?.userId === user.id ? inquiryState.items : [];
+  const loading = Boolean(user) && inquiryState?.userId !== user?.id;
 
   async function reply(inquiry: Inquiry, status: "answered" | "closed") {
     const text = (replies[inquiry.id] ?? "").trim();
@@ -55,7 +74,7 @@ export default function InquiriesPage() {
     try {
       await api("/api/inquiries", { method: "PATCH", body: { id: inquiry.id, reply: text, status } });
       toast.success(status === "closed" ? "Inquiry closed" : "Reply sent", "The buyer has been notified.");
-      load();
+      await reload();
     } catch (e) {
       toast.error("Reply failed", e instanceof Error ? e.message : undefined);
     } finally {
@@ -69,7 +88,7 @@ export default function InquiriesPage() {
     <DashboardShell
       title="Customer inquiries"
       subtitle={isSeller ? "Answer pre-sales questions from buyers" : "Questions you asked suppliers"}
-      actions={<Button size="sm" variant="outline" onClick={load}>Refresh</Button>}
+      actions={<Button size="sm" variant="outline" onClick={reload}>Refresh</Button>}
     >
       <div className="grid gap-4 sm:grid-cols-3">
         <Stat label="Total inquiries" value={items.length} icon={<MessageSquareQuote className="h-5 w-5" />} />
@@ -126,7 +145,7 @@ export default function InquiriesPage() {
               {isSeller && i.status !== "closed" && (
                 <div className="mt-3">
                   <Field label={i.reply ? "Update your reply" : "Write a reply"}>
-                    <Textarea rows={3} value={replies[i.id] ?? ""} onChange={(e) => setReplies({ ...replies, [i.id]: e.target.value })} placeholder="Lead time, sample policy, price break…" />
+                    <Textarea rows={3} value={replies[i.id] ?? ""} onChange={(e) => setReplies((prev) => ({ ...prev, [i.id]: e.target.value }))} placeholder="Lead time, sample policy, price break…" />
                   </Field>
                   <div className="mt-2 flex gap-2">
                     <Button size="sm" loading={busy === i.id} onClick={() => reply(i, "answered")} icon={<Send className="h-3.5 w-3.5" />}>Send reply</Button>
