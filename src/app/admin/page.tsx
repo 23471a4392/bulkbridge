@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -79,19 +80,22 @@ const TABS = [
   { key: "revenue", label: "Revenue" },
 ];
 
-export default function AdminPage() {
+function AdminContent() {
   const toast = useToast();
+  const searchParams = useSearchParams();
   const { user, loading: sessionLoading } = useSession();
-  const [tab, setTab] = useState("overview");
+  const [tabOverride, setTabOverride] = useState<string | null>(null);
 
-  const [stats, setStats] = useState<Stats | null>(null);
-  const [users, setUsers] = useState<AdminUser[]>([]);
-  const [productItems, setProducts] = useState<AdminProduct[]>([]);
-  const [orderItems, setOrders] = useState<AdminOrder[]>([]);
-  const [cats, setCats] = useState<Category[]>([]);
-  const [tickets, setTickets] = useState<Ticket[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [denied, setDenied] = useState(false);
+  const [adminState, setAdminState] = useState<{
+    userId: number;
+    stats: Stats | null;
+    users: AdminUser[];
+    productItems: AdminProduct[];
+    orderItems: AdminOrder[];
+    cats: Category[];
+    tickets: Ticket[];
+    denied: boolean;
+  } | null>(null);
 
   const [userFilter, setUserFilter] = useState({ q: "", role: "", verification: "", suspended: "" });
   const [productFilter, setProductFilter] = useState({ q: "", status: "" });
@@ -109,8 +113,12 @@ export default function AdminPage() {
   const [ticketModal, setTicketModal] = useState<Ticket | null>(null);
   const [ticketReply, setTicketReply] = useState("");
 
+  const isAdmin = user?.role === "admin";
+  const urlTab = searchParams.get("tab");
+  const tab = tabOverride ?? (urlTab && TABS.some((x) => x.key === urlTab) ? urlTab : "overview");
+
   const loadAll = useCallback(async () => {
-    setLoading(true);
+    if (!user || !isAdmin) return;
     try {
       const [s, u, p, o, c, t] = await Promise.all([
         api<Stats>("/api/admin/stats"),
@@ -120,35 +128,88 @@ export default function AdminPage() {
         api<{ items: Category[] }>("/api/categories"),
         api<{ items: Ticket[] }>("/api/tickets", { params: { scope: "all" } }),
       ]);
-      setStats(s);
-      setUsers(u.items);
-      setProducts(p.items);
-      setOrders(o.items);
-      setCats(c.items);
-      setTickets(t.items);
-      setDenied(false);
+      setAdminState({
+        userId: user.id,
+        stats: s,
+        users: u.items,
+        productItems: p.items,
+        orderItems: o.items,
+        cats: c.items,
+        tickets: t.items,
+        denied: false,
+      });
     } catch (e) {
       const message = e instanceof Error ? e.message : "Access denied";
-      setDenied(true);
+      setAdminState({
+        userId: user.id,
+        stats: null,
+        users: [],
+        productItems: [],
+        orderItems: [],
+        cats: [],
+        tickets: [],
+        denied: true,
+      });
       toast.error("Admin console unavailable", message);
-    } finally {
-      setLoading(false);
     }
-  }, [toast]);
+  }, [user, isAdmin, toast]);
 
   useEffect(() => {
-    const sp = new URLSearchParams(window.location.search);
-    const t = sp.get("tab");
-    if (t && TABS.some((x) => x.key === t)) setTab(t);
-  }, []);
+    if (!user || !isAdmin) return;
+    let mounted = true;
+    Promise.all([
+      api<Stats>("/api/admin/stats"),
+      api<{ items: AdminUser[] }>("/api/admin/users"),
+      api<{ items: AdminProduct[] }>("/api/products", { params: { scope: "admin", limit: 48 } }),
+      api<{ items: AdminOrder[] }>("/api/orders", { params: { scope: "admin", limit: 48 } }),
+      api<{ items: Category[] }>("/api/categories"),
+      api<{ items: Ticket[] }>("/api/tickets", { params: { scope: "all" } }),
+    ])
+      .then(([s, u, p, o, c, t]) => {
+        if (!mounted) return;
+        setAdminState({
+          userId: user.id,
+          stats: s,
+          users: u.items,
+          productItems: p.items,
+          orderItems: o.items,
+          cats: c.items,
+          tickets: t.items,
+          denied: false,
+        });
+      })
+      .catch((e) => {
+        if (!mounted) return;
+        const message = e instanceof Error ? e.message : "Access denied";
+        setAdminState({
+          userId: user.id,
+          stats: null,
+          users: [],
+          productItems: [],
+          orderItems: [],
+          cats: [],
+          tickets: [],
+          denied: true,
+        });
+        toast.error("Admin console unavailable", message);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [user, isAdmin, toast]);
 
-  useEffect(() => {
-    if (user?.role === "admin") loadAll();
-    else if (user) setDenied(true);
-  }, [user, loadAll]);
+  const activeAdmin = user && isAdmin && adminState?.userId === user.id ? adminState : null;
+  const stats = activeAdmin?.stats ?? null;
+  const users = activeAdmin?.users ?? [];
+  const productItems = activeAdmin?.productItems ?? [];
+  const orderItems = activeAdmin?.orderItems ?? [];
+  const cats = activeAdmin?.cats ?? [];
+  const tickets = activeAdmin?.tickets ?? [];
+  const loading = Boolean(isAdmin) && !activeAdmin;
+  const denied = Boolean(activeAdmin?.denied);
 
   function changeTab(next: string) {
-    setTab(next);
+    setTabOverride(next);
     window.history.replaceState(null, "", `/admin?tab=${next}`);
   }
 
@@ -809,5 +870,19 @@ function RevenueTab({ stats }: { stats: Stats }) {
         )}
       </Card>
     </div>
+  );
+}
+
+export default function AdminPage() {
+  return (
+    <Suspense
+      fallback={
+        <DashboardShell title="Admin console">
+          <Loading label="Loading administrator console…" />
+        </DashboardShell>
+      }
+    >
+      <AdminContent />
+    </Suspense>
   );
 }
