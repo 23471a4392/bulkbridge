@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useId, useMemo } from "react";
 import { cn } from "@/lib/utils";
 
 export type Point = { label: string; value: number };
@@ -17,6 +17,8 @@ export function LineChart({
   color?: string;
   prefix?: string;
 }) {
+  const uid = useId().replace(/:/g, "");
+  const gradId = `grad-${color.replace("#", "")}-${uid}`;
   const { path, area, points, max, min } = useMemo(() => {
     const values = data.map((d) => d.value);
     const maxV = values.length ? Math.max(...values) : 0;
@@ -42,7 +44,7 @@ export function LineChart({
     <div>
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" style={{ height }} className="w-full">
         <defs>
-          <linearGradient id={`grad-${color.replace("#", "")}`} x1="0" y1="0" x2="0" y2="1">
+          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor={color} stopOpacity="0.45" />
             <stop offset="100%" stopColor={color} stopOpacity="0" />
           </linearGradient>
@@ -50,7 +52,7 @@ export function LineChart({
         {[0, 25, 50, 75, 100].map((y) => (
           <line key={y} x1="0" y1={y} x2="100" y2={y} stroke="#2c3330" strokeWidth="0.3" vectorEffect="non-scaling-stroke" />
         ))}
-        <path d={area} fill={`url(#grad-${color.replace("#", "")})`} />
+        <path d={area} fill={`url(#${gradId})`} />
         <path d={path} fill="none" stroke={color} strokeWidth="1.2" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
       </svg>
       <div className="mt-2 flex flex-wrap justify-between gap-1 text-[11px] text-ivory-mute">
@@ -115,9 +117,25 @@ export function DonutChart({
 }) {
   const total = data.reduce((s, d) => s + d.value, 0);
   const palette = ["#18A875", "#D6AD63", "#4E9C81", "#B4884A", "#2C3330", "#7FA99A", "#8C7340", "#5A6360"];
-  let offset = 0;
   const radius = 42;
   const circumference = 2 * Math.PI * radius;
+
+  const segments = total
+    ? data.reduce<
+        Array<{ label: string; dash: number; offset: number; stroke: string }>
+      >((acc, d, i) => {
+        const dash = (d.value / total) * circumference;
+        const prev = acc[acc.length - 1];
+        const offset = prev ? prev.offset + prev.dash : 0;
+        acc.push({
+          label: d.label,
+          dash,
+          offset,
+          stroke: d.color ?? palette[i % palette.length],
+        });
+        return acc;
+      }, [])
+    : [];
 
   if (!total)
     return <div className="grid place-items-center text-sm text-ivory-mute" style={{ height: size }}>No data yet</div>;
@@ -126,26 +144,20 @@ export function DonutChart({
     <div className="flex flex-wrap items-center gap-5">
       <svg width={size} height={size} viewBox="0 0 100 100" className="shrink-0 -rotate-90">
         <circle cx="50" cy="50" r={radius} fill="none" stroke="#222725" strokeWidth="14" />
-        {data.map((d, i) => {
-          const fraction = d.value / total;
-          const dash = fraction * circumference;
-          const el = (
-            <circle
-              key={d.label}
-              cx="50"
-              cy="50"
-              r={radius}
-              fill="none"
-              stroke={d.color ?? palette[i % palette.length]}
-              strokeWidth="14"
-              strokeDasharray={`${dash} ${circumference - dash}`}
-              strokeDashoffset={-offset}
-              className="transition-all duration-500"
-            />
-          );
-          offset += dash;
-          return el;
-        })}
+        {segments.map((seg) => (
+          <circle
+            key={seg.label}
+            cx="50"
+            cy="50"
+            r={radius}
+            fill="none"
+            stroke={seg.stroke}
+            strokeWidth="14"
+            strokeDasharray={`${seg.dash} ${circumference - seg.dash}`}
+            strokeDashoffset={-seg.offset}
+            className="transition-all duration-500"
+          />
+        ))}
       </svg>
       <ul className="min-w-0 flex-1 space-y-1.5">
         {data.map((d, i) => (
