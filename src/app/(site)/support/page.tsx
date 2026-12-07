@@ -40,8 +40,7 @@ const CATEGORIES = ["order", "payment", "shipping", "billing", "product", "accou
 export default function SupportPage() {
   const toast = useToast();
   const { user, loading: sessionLoading, start } = useSession();
-  const [tickets, setTickets] = useState<Ticket[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [ticketState, setTicketState] = useState<{ userId: number; items: Ticket[] } | null>(null);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState<Ticket | null>(null);
   const [saving, setSaving] = useState(false);
@@ -52,26 +51,58 @@ export default function SupportPage() {
     start();
   }, [start]);
 
-  const load = useCallback(() => {
+  const reload = useCallback(async () => {
     if (!user) return;
-    setLoading(true);
-    api<{ items: Ticket[] }>("/api/tickets")
-      .then((r) => setTickets(r.items))
-      .catch((e) => toast.error("Could not load tickets", e instanceof Error ? e.message : undefined))
-      .finally(() => setLoading(false));
+    try {
+      const r = await api<{ items: Ticket[] }>("/api/tickets");
+      setTicketState({ userId: user.id, items: r.items });
+    } catch (e) {
+      setTicketState({ userId: user.id, items: [] });
+      toast.error("Could not load tickets", e instanceof Error ? e.message : undefined);
+    }
   }, [user, toast]);
 
-  useEffect(load, [load]);
+  useEffect(() => {
+    if (!user) return;
+    let mounted = true;
+    api<{ items: Ticket[] }>("/api/tickets")
+      .then((r) => {
+        if (mounted) setTicketState({ userId: user.id, items: r.items });
+      })
+      .catch((e) => {
+        if (mounted) {
+          setTicketState({ userId: user.id, items: [] });
+          toast.error("Could not load tickets", e instanceof Error ? e.message : undefined);
+        }
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [user, toast]);
+
+  const tickets = user && ticketState?.userId === user.id ? ticketState.items : [];
+  const loading = Boolean(user) && ticketState?.userId !== user?.id;
 
   async function createTicket(e: React.FormEvent) {
     e.preventDefault();
+    if (form.subject.trim().length < 5) {
+      toast.error("Subject too short", "Please enter at least 5 characters.");
+      return;
+    }
+    if (form.message.trim().length < 15) {
+      toast.error("Description too short", "Please describe the issue in at least 15 characters.");
+      return;
+    }
     setSaving(true);
     try {
-      await api("/api/tickets", { method: "POST", body: form });
+      await api("/api/tickets", {
+        method: "POST",
+        body: { ...form, subject: form.subject.trim(), message: form.message.trim() },
+      });
       toast.success("Ticket raised", "The support desk has been notified and will respond here.");
       setForm({ subject: "", category: "order", priority: "medium", message: "" });
       setOpen(false);
-      load();
+      await reload();
     } catch (err) {
       toast.error("Could not raise ticket", err instanceof Error ? err.message : undefined);
     } finally {
@@ -85,12 +116,12 @@ export default function SupportPage() {
     try {
       const res = await api<{ ticket: Ticket }>("/api/tickets", {
         method: "PATCH",
-        body: { id: ticket.id, text: reply, status },
+        body: { id: ticket.id, text: reply.trim(), status },
       });
       setActive(res.ticket);
       setReply("");
       toast.success("Reply sent");
-      load();
+      await reload();
     } catch (err) {
       toast.error("Reply failed", err instanceof Error ? err.message : undefined);
     } finally {
@@ -188,7 +219,7 @@ export default function SupportPage() {
             {active.status !== "resolved" && (
               <Button variant="secondary" loading={saving} onClick={() => sendReply(active, "resolved")}>Mark resolved</Button>
             )}
-            <Button loading={saving} onClick={() => sendReply(active)}>Send reply</Button>
+            <Button loading={saving} disabled={!reply.trim()} onClick={() => sendReply(active)}>Send reply</Button>
           </>
         ) : undefined}>
         {active && (
