@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import { BadgeCheck, Building2, MapPin, Search, Star } from "lucide-react";
 import { api } from "@/lib/client-api";
-import { Badge, Card, EmptyState, Input, Loading, Select } from "@/components/ui";
+import { Badge, Button, Card, EmptyState, Input, Loading, Select } from "@/components/ui";
 import { money } from "@/lib/utils";
 
 type Supplier = {
@@ -25,32 +26,46 @@ type Supplier = {
   verificationStatus: string;
 };
 
-export default function ManufacturersPage() {
-  const [items, setItems] = useState<Supplier[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [q, setQ] = useState("");
+function ManufacturersContent() {
+  const searchParams = useSearchParams();
+  const [resultState, setResultState] = useState<{
+    key: string;
+    items: Supplier[];
+    error: string | null;
+  } | null>(null);
+  const [qOverride, setQOverride] = useState<string | null>(null);
   const [state, setState] = useState("");
   const [verified, setVerified] = useState("true");
 
-  useEffect(() => {
-    const sp = new URLSearchParams(window.location.search);
-    setQ(sp.get("q") ?? "");
-  }, []);
+  const q = qOverride ?? searchParams.get("q") ?? "";
+  const fetchKey = `${q}:${state}:${verified}`;
 
   useEffect(() => {
-    setLoading(true);
+    let mounted = true;
     const t = setTimeout(() => {
       api<{ items: Supplier[] }>("/api/suppliers", { params: { q, state, verified } })
         .then((r) => {
-          setItems(r.items);
-          setError(null);
+          if (mounted) setResultState({ key: fetchKey, items: r.items, error: null });
         })
-        .catch((e) => setError(e instanceof Error ? e.message : "Failed to load suppliers"))
-        .finally(() => setLoading(false));
+        .catch((e) => {
+          if (mounted) {
+            setResultState({
+              key: fetchKey,
+              items: [],
+              error: e instanceof Error ? e.message : "Failed to load suppliers",
+            });
+          }
+        });
     }, 200);
-    return () => clearTimeout(t);
-  }, [q, state, verified]);
+    return () => {
+      mounted = false;
+      clearTimeout(t);
+    };
+  }, [fetchKey, q, state, verified]);
+
+  const loading = resultState?.key !== fetchKey;
+  const items = resultState?.key === fetchKey ? resultState.items : [];
+  const error = resultState?.key === fetchKey ? resultState.error : null;
 
   const states = Array.from(new Set(items.map((i) => i.state).filter(Boolean) as string[])).sort();
 
@@ -65,7 +80,7 @@ export default function ManufacturersPage() {
       <Card className="mt-6 grid gap-3 p-4 sm:grid-cols-[1fr_12rem_12rem]">
         <div className="relative">
           <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ivory-mute" />
-          <Input className="pl-9" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by business, city or capability" />
+          <Input className="pl-9" value={q} onChange={(e) => setQOverride(e.target.value)} placeholder="Search by business, city or capability" />
         </div>
         <Select value={state} onChange={(e) => setState(e.target.value)}>
           <option value="">All states</option>
@@ -82,7 +97,24 @@ export default function ManufacturersPage() {
       {loading && <Loading label="Loading suppliers…" />}
       {error && <EmptyState title="Could not load suppliers" message={error} />}
       {!loading && !error && items.length === 0 && (
-        <EmptyState title="No suppliers match your search" message="Try a different keyword or clear the state filter." />
+        <EmptyState
+          title="No suppliers match your search"
+          message="Try a different keyword or clear the state filter."
+          action={
+            (q || state || verified !== "true") ? (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setQOverride("");
+                  setState("");
+                  setVerified("true");
+                }}
+              >
+                Reset filters
+              </Button>
+            ) : undefined
+          }
+        />
       )}
 
       {!loading && !error && items.length > 0 && (
@@ -137,5 +169,19 @@ export default function ManufacturersPage() {
         </div>
       )}
     </main>
+  );
+}
+
+export default function ManufacturersPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="mx-auto max-w-[1400px] px-4 py-10 lg:px-8">
+          <Loading label="Loading suppliers…" />
+        </main>
+      }
+    >
+      <ManufacturersContent />
+    </Suspense>
   );
 }
