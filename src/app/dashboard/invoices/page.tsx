@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { FileDown, FileText, Printer } from "lucide-react";
 import { api } from "@/lib/client-api";
 import { useToast } from "@/components/providers";
@@ -26,23 +26,32 @@ type Order = {
 export default function InvoicesPage() {
   const toast = useToast();
   const { user } = useSession();
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [invoiceState, setInvoiceState] = useState<{ key: string; items: Order[] } | null>(null);
   const [filter, setFilter] = useState("");
 
   const isSeller = user?.role === "manufacturer";
-
-  const load = useCallback(() => {
-    setLoading(true);
-    api<{ items: Order[] }>("/api/orders", { params: { scope: isSeller ? "sell" : "buy", status: filter, limit: 50 } })
-      .then((r) => setOrders(r.items))
-      .catch((e) => toast.error("Could not load invoices", e instanceof Error ? e.message : undefined))
-      .finally(() => setLoading(false));
-  }, [isSeller, filter, toast]);
+  const fetchKey = user ? `${user.id}:${isSeller ? "sell" : "buy"}:${filter}` : null;
 
   useEffect(() => {
-    if (user) load();
-  }, [user, load]);
+    if (!user || !fetchKey) return;
+    let mounted = true;
+    api<{ items: Order[] }>("/api/orders", { params: { scope: isSeller ? "sell" : "buy", status: filter, limit: 50 } })
+      .then((r) => {
+        if (mounted) setInvoiceState({ key: fetchKey, items: r.items });
+      })
+      .catch((e) => {
+        if (mounted) {
+          setInvoiceState({ key: fetchKey, items: [] });
+          toast.error("Could not load invoices", e instanceof Error ? e.message : undefined);
+        }
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [user, fetchKey, isSeller, filter, toast]);
+
+  const orders = fetchKey && invoiceState?.key === fetchKey ? invoiceState.items : [];
+  const loading = Boolean(fetchKey) && invoiceState?.key !== fetchKey;
 
   function download(order: Order) {
     window.open(`/api/orders/${order.id}/invoice`, "_blank");
