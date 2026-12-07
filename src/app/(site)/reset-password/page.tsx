@@ -1,28 +1,25 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
 import { LockKeyhole } from "lucide-react";
 import { api } from "@/lib/client-api";
 import { useToast } from "@/components/providers";
 import { Button, Card, Field, Input } from "@/components/ui";
 
-export default function ResetPasswordPage() {
+function ResetPasswordForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const toast = useToast();
-  const [token, setToken] = useState("");
+  const [tokenOverride, setTokenOverride] = useState<string | null>(null);
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [done, setDone] = useState(false);
 
-  useEffect(() => {
-    const sp = new URLSearchParams(window.location.search);
-    const t = sp.get("token");
-    if (t) setToken(t);
-  }, []);
+  const token = tokenOverride ?? searchParams.get("token") ?? "";
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -66,13 +63,34 @@ export default function ResetPasswordPage() {
         ) : (
           <form onSubmit={submit} className="mt-6 space-y-4">
             <Field label="Reset token" required error={errors.token}>
-              <Input value={token} onChange={(e) => setToken(e.target.value)} placeholder="RST-XXXXXXXX" />
+              <Input
+                value={token}
+                onChange={(e) => {
+                  setTokenOverride(e.target.value);
+                  if (errors.token) setErrors((prev) => ({ ...prev, token: "" }));
+                }}
+                placeholder="RST-XXXXXXXX"
+              />
             </Field>
             <Field label="New password" required error={errors.password}>
-              <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+              <Input
+                type="password"
+                value={password}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  if (errors.password) setErrors((prev) => ({ ...prev, password: "" }));
+                }}
+              />
             </Field>
             <Field label="Confirm new password" required error={errors.confirm}>
-              <Input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+              <Input
+                type="password"
+                value={confirm}
+                onChange={(e) => {
+                  setConfirm(e.target.value);
+                  if (errors.confirm) setErrors((prev) => ({ ...prev, confirm: "" }));
+                }}
+              />
             </Field>
             <Button type="submit" className="w-full" size="lg" loading={loading}>
               Update password
@@ -87,5 +105,21 @@ export default function ResetPasswordPage() {
         </p>
       </Card>
     </main>
+  );
+}
+
+export default function ResetPasswordPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="grid-noise flex min-h-[calc(100vh-4rem)] items-center justify-center px-4 py-14">
+          <Card className="w-full max-w-lg p-6 text-sm text-ivory-dim sm:p-8">
+            Loading reset form…
+          </Card>
+        </main>
+      }
+    >
+      <ResetPasswordForm />
+    </Suspense>
   );
 }
