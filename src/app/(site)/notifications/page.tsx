@@ -25,9 +25,11 @@ const TYPE_TONES: Record<string, "emerald" | "gold" | "warn" | "danger" | "neutr
 export default function NotificationsPage() {
   const toast = useToast();
   const { user, loading: sessionLoading, start } = useSession();
-  const [items, setItems] = useState<Notification[]>([]);
-  const [unread, setUnread] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const [state, setState] = useState<{
+    userId: number;
+    items: Notification[];
+    unread: number;
+  } | null>(null);
 
   useEffect(() => {
     start();
@@ -35,25 +37,52 @@ export default function NotificationsPage() {
 
   useEffect(() => {
     if (!user) return;
-    setLoading(true);
+    let active = true;
     api<{ items: Notification[]; unread: number }>("/api/notifications")
-      .then((r) => { setItems(r.items); setUnread(r.unread); })
-      .catch((e) => toast.error("Could not load notifications", e instanceof Error ? e.message : undefined))
-      .finally(() => setLoading(false));
+      .then((r) => {
+        if (active) setState({ userId: user.id, items: r.items, unread: r.unread });
+      })
+      .catch((e) => {
+        if (active) {
+          setState({ userId: user.id, items: [], unread: 0 });
+          toast.error("Could not load notifications", e instanceof Error ? e.message : undefined);
+        }
+      });
+    return () => {
+      active = false;
+    };
   }, [user, toast]);
+
+  const items = user && state?.userId === user.id ? state.items : [];
+  const unread = user && state?.userId === user.id ? state.unread : 0;
+  const loading = Boolean(user) && state?.userId !== user?.id;
 
   async function markRead(id: number) {
     await api("/api/notifications", { method: "PATCH", body: { id } }).catch(() => undefined);
-    setItems((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
-    setUnread((u) => Math.max(0, u - 1));
+    setState((prev) =>
+      prev
+        ? {
+            ...prev,
+            items: prev.items.map((n) => (n.id === id ? { ...n, read: true } : n)),
+            unread: Math.max(0, prev.unread - 1),
+          }
+        : prev
+    );
     window.dispatchEvent(new Event("bb:refresh-counts"));
   }
 
   async function markAll() {
     try {
       await api("/api/notifications", { method: "PATCH", body: { all: true } });
-      setItems((prev) => prev.map((n) => ({ ...n, read: true })));
-      setUnread(0);
+      setState((prev) =>
+        prev
+          ? {
+              ...prev,
+              items: prev.items.map((n) => ({ ...n, read: true })),
+              unread: 0,
+            }
+          : prev
+      );
       window.dispatchEvent(new Event("bb:refresh-counts"));
       toast.success("All notifications marked as read");
     } catch (e) {
@@ -64,8 +93,7 @@ export default function NotificationsPage() {
   async function clearAll() {
     try {
       await api("/api/notifications", { method: "DELETE" });
-      setItems([]);
-      setUnread(0);
+      setState((prev) => (prev ? { ...prev, items: [], unread: 0 } : prev));
       window.dispatchEvent(new Event("bb:refresh-counts"));
       toast.info("Notification centre cleared");
     } catch (e) {
@@ -73,7 +101,7 @@ export default function NotificationsPage() {
     }
   }
 
-  if (sessionLoading || loading) return <main className="mx-auto max-w-4xl px-4 py-16"><Loading label="Loading notifications…" /></main>;
+  if (sessionLoading) return <main className="mx-auto max-w-4xl px-4 py-16"><Loading label="Loading notifications…" /></main>;
 
   if (!user)
     return (
@@ -82,6 +110,8 @@ export default function NotificationsPage() {
           action={<Link href="/login" className="inline-flex h-10 items-center rounded-lg bg-emerald px-5 font-display text-sm font-bold text-charcoal">Sign in</Link>} />
       </main>
     );
+
+  if (loading) return <main className="mx-auto max-w-4xl px-4 py-16"><Loading label="Loading notifications…" /></main>;
 
   return (
     <main className="mx-auto max-w-4xl px-4 py-10 lg:px-8">
