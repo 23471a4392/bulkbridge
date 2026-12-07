@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ArrowRight, Lock, LogIn, Mail, ShieldCheck } from "lucide-react";
 import { api } from "@/lib/client-api";
 import { useToast } from "@/components/providers";
@@ -17,8 +17,18 @@ const DEMO = [
   { label: "Retailer", email: "owner@kiranaking.in", password: "Ret@12345", tone: "text-ivory" },
 ];
 
+export function safeNextPath(next?: string | null) {
+  if (!next) return null;
+  const trimmed = next.trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.startsWith("/\\")) {
+    return null;
+  }
+  return trimmed;
+}
+
 export function homeForRole(role: string, next?: string | null) {
-  if (next) return next;
+  const safeNext = safeNextPath(next);
+  if (safeNext) return safeNext;
   if (role === "admin") return "/admin";
   if (role === "manufacturer") return "/dashboard";
   return "/dashboard";
@@ -32,12 +42,6 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
-  const [next, setNext] = useState<string | null>(null);
-
-  useEffect(() => {
-    const sp = new URLSearchParams(window.location.search);
-    setNext(sp.get("next"));
-  }, []);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -52,11 +56,13 @@ export default function LoginPage() {
     }
     setLoading(true);
     try {
+      const nextParam =
+        typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("next") : null;
       const res = await api<{ user: PublicUser }>("/api/auth/login", { method: "POST", body: form });
       setSessionUser(res.user);
       await refresh();
       toast.success(`Welcome back, ${res.user.name.split(" ")[0]}`, `Signed in as ${res.user.role}.`);
-      router.push(homeForRole(res.user.role, next));
+      router.push(homeForRole(res.user.role, nextParam));
       router.refresh();
     } catch (err) {
       const message = err instanceof Error ? err.message : "Sign in failed";
