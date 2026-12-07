@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import {
   BadgeCheck,
   CreditCard,
@@ -48,21 +48,20 @@ type Payment = { id: number; method: string; mode: string; amount: number; refer
 
 const EMPTY_ADDRESS = { label: "Office", name: "", phone: "", line1: "", line2: "", city: "", state: "", postalCode: "", country: "India", isDefault: false };
 
-export default function AccountPage() {
+function AccountContent() {
   const router = useRouter();
-  const toast = useToast();
+  const searchParams = useSearchParams();
   const { user, loading: sessionLoading, refresh, start } = useSession();
-  const [tab, setTab] = useState("profile");
+  const [tabOverride, setTabOverride] = useState<string | null>(null);
 
   useEffect(() => {
     start();
-    const sp = new URLSearchParams(window.location.search);
-    const t = sp.get("tab");
-    if (t) setTab(t);
   }, [start]);
 
+  const tab = tabOverride ?? searchParams.get("tab") ?? "profile";
+
   function changeTab(next: string) {
-    setTab(next);
+    setTabOverride(next);
     router.replace(`/account?tab=${next}`, { scroll: false });
   }
 
@@ -281,15 +280,31 @@ function AddressesTab() {
   const [form, setForm] = useState(EMPTY_ADDRESS);
   const [saving, setSaving] = useState(false);
 
-  const load = useCallback(() => {
-    setLoading(true);
-    api<{ items: Address[] }>("/api/addresses")
-      .then((r) => setItems(r.items))
-      .catch((e) => toast.error("Could not load addresses", e instanceof Error ? e.message : undefined))
-      .finally(() => setLoading(false));
+  const reload = useCallback(async () => {
+    try {
+      const r = await api<{ items: Address[] }>("/api/addresses");
+      setItems(r.items);
+    } catch (e) {
+      toast.error("Could not load addresses", e instanceof Error ? e.message : undefined);
+    }
   }, [toast]);
 
-  useEffect(load, [load]);
+  useEffect(() => {
+    let mounted = true;
+    api<{ items: Address[] }>("/api/addresses")
+      .then((r) => {
+        if (mounted) setItems(r.items);
+      })
+      .catch((e) => {
+        if (mounted) toast.error("Could not load addresses", e instanceof Error ? e.message : undefined);
+      })
+      .finally(() => {
+        if (mounted) setLoading(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [toast]);
 
   function openCreate() {
     setEditing(null);
@@ -314,7 +329,7 @@ function AddressesTab() {
         toast.success("Address saved");
       }
       setOpen(false);
-      load();
+      await reload();
     } catch (err) {
       toast.error("Save failed", err instanceof Error ? err.message : undefined);
     } finally {
@@ -326,7 +341,7 @@ function AddressesTab() {
     try {
       await api(`/api/addresses?id=${a.id}`, { method: "DELETE" });
       toast.info("Address deleted");
-      load();
+      await reload();
     } catch (err) {
       toast.error("Delete failed", err instanceof Error ? err.message : undefined);
     }
@@ -392,15 +407,31 @@ function WishlistTab() {
   const [items, setItems] = useState<WishlistItem[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const load = useCallback(() => {
-    setLoading(true);
-    api<{ items: WishlistItem[] }>("/api/wishlist")
-      .then((r) => setItems(r.items))
-      .catch(() => setItems([]))
-      .finally(() => setLoading(false));
+  const reload = useCallback(async () => {
+    try {
+      const r = await api<{ items: WishlistItem[] }>("/api/wishlist");
+      setItems(r.items);
+    } catch {
+      setItems([]);
+    }
   }, []);
 
-  useEffect(load, [load]);
+  useEffect(() => {
+    let mounted = true;
+    api<{ items: WishlistItem[] }>("/api/wishlist")
+      .then((r) => {
+        if (mounted) setItems(r.items);
+      })
+      .catch(() => {
+        if (mounted) setItems([]);
+      })
+      .finally(() => {
+        if (mounted) setLoading(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   async function move(product: WishlistItem["product"]) {
     try {
@@ -415,7 +446,7 @@ function WishlistTab() {
     try {
       await api(`/api/wishlist?productId=${id}`, { method: "DELETE" });
       toast.info("Removed from wishlist");
-      load();
+      await reload();
     } catch (e) {
       toast.error("Remove failed", e instanceof Error ? e.message : undefined);
     }
@@ -564,5 +595,19 @@ function PaymentsTab() {
         ))}
       </tbody>
     </Table>
+  );
+}
+
+export default function AccountPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="mx-auto max-w-5xl px-4 py-16">
+          <Loading label="Loading your account…" />
+        </main>
+      }
+    >
+      <AccountContent />
+    </Suspense>
   );
 }
