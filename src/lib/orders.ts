@@ -2,7 +2,8 @@ import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { orders, orderItems, products, users, notifications } from "@/db/schema";
 import { notify, pushTimeline } from "@/lib/notify";
-import { num, round2, shippingCostFor } from "@/lib/utils";
+import { computeOrderLineTotal, computeOrderTotals } from "@/lib/order-calc";
+import { num } from "@/lib/utils";
 
 export type OrderLineInput = {
   productId: number;
@@ -51,14 +52,10 @@ export async function createOrder(input: {
 }> {
   if (!input.lines.length) throw new Error("Cannot create an order without line items.");
 
-  const subtotal = round2(input.lines.reduce((s, l) => s + l.unitPrice * l.quantity, 0));
-  const gst = round2(
-    input.lines.reduce((s, l) => s + (l.unitPrice * l.quantity * l.gstRate) / 100, 0)
-  );
-  const discount = round2(input.discount ?? 0);
-  const units = input.lines.reduce((s, l) => s + l.quantity, 0);
-  const shipping = input.shippingOverride ?? shippingCostFor(subtotal, units);
-  const total = round2(subtotal + gst + shipping - discount);
+  const { subtotal, gst, shipping, discount, total, units } = computeOrderTotals(input.lines, {
+    discount: input.discount,
+    shippingOverride: input.shippingOverride,
+  });
   const orderNumber = await nextOrderNumber();
 
   const [order] = await db
@@ -101,7 +98,7 @@ export async function createOrder(input: {
       unitPrice: l.unitPrice.toFixed(2),
       quantity: l.quantity,
       gstRate: l.gstRate.toFixed(2),
-      lineTotal: round2(l.unitPrice * l.quantity * (1 + l.gstRate / 100)).toFixed(2),
+      lineTotal: computeOrderLineTotal(l).toFixed(2),
     }))
   );
 
