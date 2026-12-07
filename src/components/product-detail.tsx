@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   BadgeCheck,
   Handshake,
@@ -80,29 +80,64 @@ export function ProductDetail({ productId }: { productId: number }) {
   const router = useRouter();
   const toast = useToast();
   const { user } = useSession();
-  const [data, setData] = useState<Detail | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [qty, setQty] = useState(1);
+  const [detailState, setDetailState] = useState<{
+    id: number;
+    data: Detail | null;
+    error: string | null;
+  } | null>(null);
+  const [qtyOverride, setQtyOverride] = useState<{ id: number; qty: number } | null>(null);
   const [saving, setSaving] = useState(false);
   const [wishlisted, setWishlisted] = useState(false);
   const [quoteOpen, setQuoteOpen] = useState(false);
   const [inquiryOpen, setInquiryOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
 
-  const load = () => {
-    setLoading(true);
+  const reload = useCallback(async () => {
+    try {
+      const res = await api<Detail>(`/api/products/${productId}`);
+      setDetailState({ id: productId, data: res, error: null });
+    } catch (e) {
+      setDetailState({
+        id: productId,
+        data: null,
+        error: e instanceof Error ? e.message : "Product unavailable",
+      });
+    }
+  }, [productId]);
+
+  useEffect(() => {
+    let mounted = true;
     api<Detail>(`/api/products/${productId}`)
       .then((res) => {
-        setData(res);
-        setQty(res.product.moq);
-        setError(null);
+        if (mounted) setDetailState({ id: productId, data: res, error: null });
       })
-      .catch((e) => setError(e instanceof Error ? e.message : "Product unavailable"))
-      .finally(() => setLoading(false));
-  };
+      .catch((e) => {
+        if (mounted) {
+          setDetailState({
+            id: productId,
+            data: null,
+            error: e instanceof Error ? e.message : "Product unavailable",
+          });
+        }
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [productId]);
 
-  useEffect(load, [productId]);
+  const loading = detailState?.id !== productId;
+  const data = detailState?.id === productId ? detailState.data : null;
+  const error = detailState?.id === productId ? detailState.error : null;
+  const qty =
+    qtyOverride?.id === productId
+      ? qtyOverride.qty
+      : (data?.product.moq ?? 1);
+  const setQty = (next: number | ((current: number) => number)) => {
+    setQtyOverride((prev) => {
+      const current = prev?.id === productId ? prev.qty : (data?.product.moq ?? 1);
+      return { id: productId, qty: typeof next === "function" ? next(current) : next };
+    });
+  };
 
   useEffect(() => {
     if (!user || !data) return;
@@ -410,9 +445,11 @@ export function ProductDetail({ productId }: { productId: number }) {
         </section>
       )}
 
-      <QuoteModal open={quoteOpen} onClose={() => setQuoteOpen(false)} product={product} sellerId={seller?.id ?? 0} defaultQty={qty} onDone={load} />
+      {quoteOpen && (
+        <QuoteModal open={quoteOpen} onClose={() => setQuoteOpen(false)} product={product} sellerId={seller?.id ?? 0} defaultQty={qty} onDone={reload} />
+      )}
       <InquiryModal open={inquiryOpen} onClose={() => setInquiryOpen(false)} product={product} />
-      <ReviewModal open={reviewOpen} onClose={() => setReviewOpen(false)} productId={product.id} onDone={load} />
+      <ReviewModal open={reviewOpen} onClose={() => setReviewOpen(false)} productId={product.id} onDone={reload} />
     </main>
   );
 }
@@ -472,12 +509,13 @@ function QuoteModal({
   onDone: () => void;
 }) {
   const toast = useToast();
-  const [form, setForm] = useState({ quantity: defaultQty, targetPrice: "", message: "", validityDays: 15 });
+  const [form, setForm] = useState(() => ({
+    quantity: defaultQty,
+    targetPrice: String(Math.round(product.price * 0.92)),
+    message: "",
+    validityDays: 15,
+  }));
   const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    if (open) setForm({ quantity: defaultQty, targetPrice: String(Math.round(product.price * 0.92)), message: "", validityDays: 15 });
-  }, [open, defaultQty, product.price]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
