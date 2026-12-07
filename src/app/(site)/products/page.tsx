@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Filter, GitCompareArrows, Search, SlidersHorizontal, X } from "lucide-react";
 import { api } from "@/lib/client-api";
 import { useToast } from "@/components/providers";
@@ -39,18 +39,31 @@ const SORTS = [
   { value: "name", label: "Name A–Z" },
 ];
 
-export default function ProductsPage() {
+function ProductsContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const toast = useToast();
   const [categories, setCategories] = useState<Category[]>([]);
-  const [data, setData] = useState<ListResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [resultState, setResultState] = useState<{
+    key: string;
+    data: ListResponse | null;
+    error: string | null;
+  } | null>(null);
   const [showFilters, setShowFilters] = useState(false);
 
-  const [filters, setFilters] = useState({
-    q: "",
-    category: "",
+  const [filters, setFilters] = useState<{
+    q: string | null;
+    category: string | null;
+    minPrice: string;
+    maxPrice: string;
+    maxMoq: string;
+    minRating: string;
+    inStock: boolean;
+    sort: string;
+    page: number;
+  }>({
+    q: null,
+    category: null,
     minPrice: "",
     maxPrice: "",
     maxMoq: "",
@@ -64,23 +77,35 @@ export default function ProductsPage() {
   const [compareData, setCompareData] = useState<Awaited<ReturnType<typeof fetchCompare>> | null>(null);
   const [compareLoading, setCompareLoading] = useState(false);
 
+  const activeQ = filters.q ?? searchParams.get("q") ?? "";
+  const activeCategory = filters.category ?? searchParams.get("category") ?? "";
+
   useEffect(() => {
-    const sp = new URLSearchParams(window.location.search);
-    setFilters((f) => ({
-      ...f,
-      q: sp.get("q") ?? "",
-      category: sp.get("category") ?? "",
-    }));
+    let mounted = true;
     api<{ items: Category[] }>("/api/categories")
-      .then((r) => setCategories(r.items))
-      .catch(() => setCategories([]));
+      .then((r) => {
+        if (mounted) setCategories(r.items);
+      })
+      .catch(() => {
+        if (mounted) setCategories([]);
+      });
+    return () => {
+      mounted = false;
+    };
   }, []);
 
-  const query = useMemo(() => filters, [filters]);
+  const query = useMemo(
+    () => ({
+      ...filters,
+      q: activeQ,
+      category: activeCategory,
+    }),
+    [filters, activeQ, activeCategory]
+  );
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const queryKey = useMemo(() => JSON.stringify(query), [query]);
+
+  const reload = useCallback(async () => {
     try {
       const res = await api<ListResponse>("/api/products", {
         params: {
@@ -96,25 +121,67 @@ export default function ProductsPage() {
           limit: 12,
         },
       });
-      setData(res);
+      setResultState({ key: queryKey, data: res, error: null });
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load products");
-      setData(null);
-    } finally {
-      setLoading(false);
+      setResultState({
+        key: queryKey,
+        data: null,
+        error: e instanceof Error ? e.message : "Failed to load products",
+      });
     }
-  }, [query]);
+  }, [query, queryKey]);
 
   useEffect(() => {
-    const t = setTimeout(load, 220);
-    return () => clearTimeout(t);
-  }, [load]);
+    let mounted = true;
+    const t = setTimeout(() => {
+      api<ListResponse>("/api/products", {
+        params: {
+          q: query.q,
+          category: query.category,
+          minPrice: query.minPrice,
+          maxPrice: query.maxPrice,
+          maxMoq: query.maxMoq,
+          minRating: query.minRating,
+          inStock: query.inStock ? "true" : undefined,
+          sort: query.sort,
+          page: query.page,
+          limit: 12,
+        },
+      })
+        .then((res) => {
+          if (mounted) setResultState({ key: queryKey, data: res, error: null });
+        })
+        .catch((e) => {
+          if (mounted) {
+            setResultState({
+              key: queryKey,
+              data: null,
+              error: e instanceof Error ? e.message : "Failed to load products",
+            });
+          }
+        });
+    }, 220);
+    return () => {
+      mounted = false;
+      clearTimeout(t);
+    };
+  }, [query, queryKey]);
+
+  const loading = resultState?.key !== queryKey;
+  const data = resultState?.key === queryKey ? resultState.data : null;
+  const error = resultState?.key === queryKey ? resultState.error : null;
 
   function update(patch: Partial<typeof filters>) {
     setFilters((f) => ({ ...f, ...patch, page: patch.page ?? 1 }));
-    const sp = new URLSearchParams(window.location.search);
-    if (patch.q !== undefined) sp.set("q", patch.q);
-    if (patch.category !== undefined) patch.category ? sp.set("category", patch.category) : sp.delete("category");
+    const sp = new URLSearchParams(searchParams.toString());
+    if (patch.q !== undefined) {
+      if (patch.q) sp.set("q", patch.q);
+      else sp.delete("q");
+    }
+    if (patch.category !== undefined) {
+      if (patch.category) sp.set("category", patch.category);
+      else sp.delete("category");
+    }
     const next = sp.toString();
     router.replace(`/products${next ? `?${next}` : ""}`, { scroll: false });
   }
@@ -175,8 +242,8 @@ export default function ProductsPage() {
   }
 
   const activeFilterCount = [
-    filters.q,
-    filters.category,
+    activeQ,
+    activeCategory,
     filters.minPrice,
     filters.maxPrice,
     filters.maxMoq,
@@ -228,7 +295,7 @@ export default function ProductsPage() {
                 <div className="relative">
                   <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ivory-mute" />
                   <Input
-                    value={filters.q}
+                    value={activeQ}
                     onChange={(e) => update({ q: e.target.value })}
                     placeholder="Product, SKU, supplier"
                     className="pl-9"
@@ -237,7 +304,7 @@ export default function ProductsPage() {
               </Field>
 
               <Field label="Category">
-                <Select value={filters.category} onChange={(e) => update({ category: e.target.value })}>
+                <Select value={activeCategory} onChange={(e) => update({ category: e.target.value })}>
                   <option value="">All categories</option>
                   {categories.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -300,7 +367,7 @@ export default function ProductsPage() {
               icon={<X className="h-8 w-8" />}
               title="Could not load products"
               message={error}
-              action={<Button onClick={load}>Retry</Button>}
+              action={<Button onClick={reload}>Retry</Button>}
             />
           )}
 
@@ -448,5 +515,19 @@ function Insight({ label, value, tone }: { label: string; value: string; tone: "
       <p className="text-[11px] font-semibold tracking-wider text-ivory-mute uppercase">{label}</p>
       <p className="mt-1 line-clamp-2 text-sm font-semibold text-ivory">{value}</p>
     </div>
+  );
+}
+
+export default function ProductsPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="mx-auto max-w-[1400px] px-4 py-8 lg:px-8">
+          <Loading label="Searching the marketplace…" />
+        </main>
+      }
+    >
+      <ProductsContent />
+    </Suspense>
   );
 }
