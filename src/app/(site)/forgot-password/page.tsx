@@ -16,7 +16,8 @@ export default function ForgotPasswordPage() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!/^\S+@\S+\.\S+$/.test(email)) {
+    const cleanedEmail = email.trim();
+    if (!/^\S+@\S+\.\S+$/.test(cleanedEmail)) {
       setError("Enter a valid email address");
       return;
     }
@@ -25,7 +26,7 @@ export default function ForgotPasswordPage() {
     try {
       const res = await api<{ resetUrl?: string; message?: string }>("/api/auth/forgot-password", {
         method: "POST",
-        body: { email },
+        body: { email: cleanedEmail },
       });
       setResult({ resetUrl: res.resetUrl ?? "/reset-password", message: res.message ?? "" });
       toast.success("Reset link generated", res.message);
@@ -42,7 +43,7 @@ export default function ForgotPasswordPage() {
     <main className="grid-noise flex min-h-[calc(100vh-4rem)] items-center justify-center px-4 py-14">
       <Card className="w-full max-w-lg p-6 sm:p-8">
         <span className="grid h-11 w-11 place-items-center rounded-xl bg-gold/15 text-gold">
-          <KeyRound className="h-5 w-5" />
+          <KeyRound aria-hidden="true" className="h-5 w-5" />
         </span>
         <h1 className="mt-4 font-display text-2xl font-bold text-ivory">Reset your password</h1>
         <p className="mt-2 text-sm text-ivory-dim">
@@ -53,8 +54,15 @@ export default function ForgotPasswordPage() {
         <form onSubmit={submit} className="mt-6 space-y-4">
           <Field label="Email address" required error={error ?? undefined}>
             <div className="relative">
-              <Mail className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ivory-mute" />
-              <Input className="pl-9" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" />
+              <Mail aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ivory-mute" />
+              <Input
+                className="pl-9"
+                type="email"
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@company.com"
+              />
             </div>
           </Field>
           <Button type="submit" className="w-full" size="lg" loading={loading}>
