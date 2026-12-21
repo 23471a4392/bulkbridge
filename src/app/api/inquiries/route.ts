@@ -7,19 +7,24 @@ import { notify } from "@/lib/notify";
 
 const createSchema = z.object({
   productId: z.coerce.number().int().positive(),
-  subject: z.string().min(3, "Subject is required").max(140),
-  message: z.string().min(10, "Message must be at least 10 characters").max(2000),
+  subject: z.string().trim().min(3, "Subject is required").max(140),
+  message: z.string().trim().min(10, "Message must be at least 10 characters").max(2000),
 });
 
 const replySchema = z.object({
   id: z.coerce.number().int().positive(),
-  reply: z.string().min(3, "Reply cannot be empty").max(2000),
+  reply: z.string().trim().min(3, "Reply cannot be empty").max(2000),
   status: z.enum(["open", "answered", "closed"]).optional(),
 });
+
+const INQUIRY_SCOPES = new Set(["sent", "received", "all"]);
 
 export const GET = wrap(async (req) => {
   const me = await requireUser();
   const scope = req.nextUrl.searchParams.get("scope") ?? (me.role === "manufacturer" ? "received" : "sent");
+  if (!INQUIRY_SCOPES.has(scope)) {
+    throw new ApiError("Invalid inquiry scope.", 400);
+  }
   const conditions = [];
   if (me.role === "manufacturer") {
     conditions.push(scope === "sent" ? eq(inquiries.buyerId, me.id) : eq(inquiries.sellerId, me.id));
@@ -59,7 +64,14 @@ export const POST = wrap(async (req) => {
   const body = await parseBody(req, createSchema);
   const [product] = await db.select().from(products).where(eq(products.id, body.productId)).limit(1);
   if (!product) throw new ApiError("Product not found.", 404);
+  if (product.status !== "approved") throw new ApiError("Inquiries are only available for approved products.", 400);
   if (product.sellerId === me.id) throw new ApiError("You cannot send an inquiry about your own product.", 400);
+  const [seller] = await db
+    .select({ id: users.id, suspended: users.suspended })
+    .from(users)
+    .where(eq(users.id, product.sellerId))
+    .limit(1);
+  if (!seller || seller.suspended) throw new ApiError("This supplier is currently unavailable.", 400);
 
   const created = await db
     .insert(inquiries)
@@ -90,6 +102,8 @@ export const PATCH = wrap(async (req) => {
   if (!inquiry) throw new ApiError("Inquiry not found.", 404);
   if (me.role !== "admin" && inquiry.sellerId !== me.id)
     throw new ApiError("Only the supplier can answer this inquiry.", 403);
+  if (inquiry.status === "closed")
+    throw new ApiError("This inquiry is closed.", 400);
 
   const updated = await db
     .update(inquiries)
