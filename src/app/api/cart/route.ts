@@ -151,13 +151,16 @@ export const PATCH = wrap(async (req) => {
     z.object({ itemId: z.coerce.number().int().positive(), quantity: z.coerce.number().int().positive() })
   );
   const rows = await db
-    .select({ item: cartItems, product: products })
+    .select({ item: cartItems, product: products, seller: users })
     .from(cartItems)
     .innerJoin(products, eq(cartItems.productId, products.id))
+    .innerJoin(users, eq(products.sellerId, users.id))
     .where(and(eq(cartItems.id, body.itemId), eq(cartItems.userId, me.id)))
     .limit(1);
   const row = rows[0];
   if (!row) throw new ApiError("Cart item not found.", 404);
+  if (row.product.status !== "approved") throw new ApiError("This product is not available for purchase yet.", 400);
+  if (row.seller.suspended) throw new ApiError("This supplier is currently suspended.", 400);
   if (body.quantity > row.product.stock)
     throw new ApiError(`Only ${row.product.stock} ${row.product.unit} available.`, 400);
   if (body.quantity < row.product.moq)
@@ -168,12 +171,16 @@ export const PATCH = wrap(async (req) => {
 
 export const DELETE = wrap(async (req) => {
   const me = await requireRole("retailer", "wholesaler");
-  const itemId = parsePositiveIntParam(req.nextUrl.searchParams.get("itemId"));
-  const all = req.nextUrl.searchParams.get("all") === "true";
+  const allParam = req.nextUrl.searchParams.get("all");
+  if (allParam !== null && allParam !== "true" && allParam !== "false") {
+    throw new ApiError("Invalid 'all' query flag.", 400);
+  }
+  const all = allParam === "true";
   if (all) {
     await db.delete(cartItems).where(eq(cartItems.userId, me.id));
   } else {
-    if (!itemId) throw new ApiError("itemId is required.", 400);
+    const itemId = parsePositiveIntParam(req.nextUrl.searchParams.get("itemId"));
+    if (!itemId) throw new ApiError("Valid itemId is required.", 400);
     await db.delete(cartItems).where(and(eq(cartItems.id, itemId), eq(cartItems.userId, me.id)));
   }
   return ok(await buildCart(me.id));
