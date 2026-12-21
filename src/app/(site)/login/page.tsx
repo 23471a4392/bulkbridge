@@ -8,6 +8,7 @@ import { api } from "@/lib/client-api";
 import { useToast } from "@/components/providers";
 import { setSessionUser, useSession } from "@/lib/session-store";
 import type { PublicUser } from "@/lib/auth";
+import { homeForRole } from "@/lib/safe-redirect";
 import { Button, Card, Field, Input } from "@/components/ui";
 
 const DEMO = [
@@ -16,23 +17,6 @@ const DEMO = [
   { label: "Wholesaler", email: "buyer@primedist.in", password: "Whl@12345", tone: "text-ivory" },
   { label: "Retailer", email: "owner@kiranaking.in", password: "Ret@12345", tone: "text-ivory" },
 ];
-
-export function safeNextPath(next?: string | null) {
-  if (!next) return null;
-  const trimmed = next.trim();
-  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.startsWith("/\\")) {
-    return null;
-  }
-  return trimmed;
-}
-
-export function homeForRole(role: string, next?: string | null) {
-  const safeNext = safeNextPath(next);
-  if (safeNext) return safeNext;
-  if (role === "admin") return "/admin";
-  if (role === "manufacturer") return "/dashboard";
-  return "/dashboard";
-}
 
 export default function LoginPage() {
   const router = useRouter();
@@ -47,8 +31,9 @@ export default function LoginPage() {
     e.preventDefault();
     setError(null);
     setFieldErrors({});
+    const email = form.email.trim();
     const local: Record<string, string> = {};
-    if (!/^\S+@\S+\.\S+$/.test(form.email)) local.email = "Enter a valid email address";
+    if (!/^\S+@\S+\.\S+$/.test(email)) local.email = "Enter a valid email address";
     if (form.password.length < 1) local.password = "Password is required";
     if (Object.keys(local).length) {
       setFieldErrors(local);
@@ -58,7 +43,10 @@ export default function LoginPage() {
     try {
       const nextParam =
         typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("next") : null;
-      const res = await api<{ user: PublicUser }>("/api/auth/login", { method: "POST", body: form });
+      const res = await api<{ user: PublicUser }>("/api/auth/login", {
+        method: "POST",
+        body: { email, password: form.password },
+      });
       setSessionUser(res.user);
       await refresh();
       toast.success(`Welcome back, ${res.user.name.split(" ")[0]}`, `Signed in as ${res.user.role}.`);
