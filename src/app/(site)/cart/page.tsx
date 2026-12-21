@@ -18,6 +18,7 @@ import {
   Select,
   Thumb,
 } from "@/components/ui";
+import { validatePaymentPayload, type PaymentMethod } from "@/lib/payment-validation";
 import { money, round2 } from "@/lib/utils";
 
 type Line = {
@@ -35,7 +36,7 @@ type Group = { sellerId: number; sellerName: string; lines: Line[]; subtotal: nu
 type Cart = { lines: Line[]; sellerGroups: Group[]; totals: { subtotal: number; gst: number; shipping: number; total: number; units: number } };
 type Address = { id: number; label: string; name: string; phone: string; line1: string; line2: string | null; city: string; state: string; postalCode: string; isDefault: boolean };
 
-const METHODS = [
+const METHODS: Array<{ value: PaymentMethod; label: string; icon: typeof Smartphone; hint: string }> = [
   { value: "upi", label: "UPI", icon: Smartphone, hint: "Pay with any UPI ID" },
   { value: "card", label: "Card", icon: CreditCard, hint: "Visa, Mastercard, RuPay" },
   { value: "netbanking", label: "Net banking", icon: Landmark, hint: "All major Indian banks" },
@@ -55,7 +56,7 @@ export default function CartPage() {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [placing, setPlacing] = useState(false);
   const [addressId, setAddressId] = useState("");
-  const [method, setMethod] = useState("upi");
+  const [method, setMethod] = useState<PaymentMethod>("upi");
   const [notes, setNotes] = useState("");
   const [pay, setPay] = useState({ upiId: "", cardNumber: "", cardName: "", cardExpiry: "", cardCvv: "", bank: "" });
   const [newAddress, setNewAddress] = useState({ name: "", phone: "", line1: "", city: "", state: "", postalCode: "", label: "Shipping", saveAddress: true });
@@ -141,21 +142,31 @@ export default function CartPage() {
     if (cart.sellerGroups.some((g) => g.blocked))
       return setError("Resolve the highlighted issues (MOQ, stock or approval) before checking out.");
 
-    if (method === "upi" && !/^[\w.\-]{2,64}@[A-Za-z]{2,20}$/.test(pay.upiId))
-      return setError("Enter a valid UPI ID such as business@okbank.");
-    if (method === "card") {
-      if (!/^\d{15,16}$/.test(pay.cardNumber.replace(/\s/g, ""))) return setError("Card number must be 15–16 digits.");
-      if (pay.cardName.trim().length < 3) return setError("Cardholder name is required.");
-      if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(pay.cardExpiry)) return setError("Expiry must be MM/YY.");
-      if (!/^\d{3,4}$/.test(pay.cardCvv)) return setError("CVV must be 3–4 digits.");
-    }
-    if (method === "netbanking" && !pay.bank) return setError("Select your bank.");
+    const paymentCheck = validatePaymentPayload({ method, ...pay });
+    if (!paymentCheck.ok) return setError(paymentCheck.error);
 
-    const payload: Record<string, unknown> = { paymentMethod: method, notes };
+    const payload: Record<string, unknown> = { paymentMethod: method, notes: notes.trim() };
     if (useNewAddress) {
-      if (!newAddress.name || !newAddress.phone || !newAddress.line1 || !newAddress.city || !newAddress.state || !/^[0-9]{5,10}$/.test(newAddress.postalCode))
+      const cleanedAddress = {
+        ...newAddress,
+        label: newAddress.label.trim() || "Shipping",
+        name: newAddress.name.trim(),
+        phone: newAddress.phone.trim(),
+        line1: newAddress.line1.trim(),
+        city: newAddress.city.trim(),
+        state: newAddress.state.trim(),
+        postalCode: newAddress.postalCode.trim(),
+      };
+      if (
+        !cleanedAddress.name ||
+        !cleanedAddress.phone ||
+        !cleanedAddress.line1 ||
+        !cleanedAddress.city ||
+        !cleanedAddress.state ||
+        !/^[0-9]{5,10}$/.test(cleanedAddress.postalCode)
+      )
         return setError("Complete the shipping address with a valid postal code.");
-      payload.address = newAddress;
+      payload.address = cleanedAddress;
     } else {
       if (!addressId) return setError("Select a delivery address.");
       payload.addressId = Number(addressId);
@@ -361,10 +372,11 @@ export default function CartPage() {
                   <button
                     key={m.value}
                     type="button"
+                    aria-pressed={method === m.value}
                     onClick={() => setMethod(m.value)}
                     className={`flex items-start gap-2 rounded-xl border p-3 text-left transition ${method === m.value ? "border-emerald bg-emerald/10" : "border-graphite-3 hover:border-gold/40"}`}
                   >
-                    <m.icon className={`mt-0.5 h-4 w-4 ${method === m.value ? "text-emerald" : "text-ivory-mute"}`} />
+                    <m.icon aria-hidden="true" className={`mt-0.5 h-4 w-4 ${method === m.value ? "text-emerald" : "text-ivory-mute"}`} />
                     <span>
                       <span className="block text-xs font-semibold text-ivory">{m.label}</span>
                       <span className="block text-[10px] text-ivory-mute">{m.hint}</span>
@@ -422,7 +434,7 @@ export default function CartPage() {
                 </p>
               </div>
 
-              {error && <p className="mt-3 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-xs font-medium text-danger">{error}</p>}
+              {error && <p role="alert" className="mt-3 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-xs font-medium text-danger">{error}</p>}
 
               <Button size="lg" className="mt-4 w-full" loading={placing} onClick={placeOrder} disabled={cart!.sellerGroups.every((g) => g.blocked)}>
                 Place {cart!.sellerGroups.length} order{cart!.sellerGroups.length > 1 ? "s" : ""} · {money(cart!.totals.total)}
