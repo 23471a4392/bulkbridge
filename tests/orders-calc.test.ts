@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { computeOrderLineTotal, computeOrderTotals } from "@/lib/order-calc";
+import { computeOrderLineTotal, computeOrderTotals, formatOrderNumber } from "@/lib/order-calc";
 
 test("computeOrderLineTotal calculates taxable amount plus GST", () => {
   assert.equal(computeOrderLineTotal({ unitPrice: 500, quantity: 10, gstRate: 18 }), 5900);
@@ -30,4 +30,10 @@ test("computeOrderTotals clamps discount so order total never goes negative", ()
   });
   assert.equal(result.total, 0);
   assert.equal(result.discount, 236);
+});
+
+test("formatOrderNumber formats monotonic yearly order codes safely", () => {
+  assert.equal(formatOrderNumber(2026, 0), "BB-2026-10001");
+  assert.equal(formatOrderNumber(2026, 42), "BB-2026-10043");
+  assert.equal(formatOrderNumber(2026, -5), "BB-2026-10001");
 });

@@ -2,7 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { orders, orderItems, products, users, notifications } from "@/db/schema";
 import { notify, pushTimeline } from "@/lib/notify";
-import { computeOrderLineTotal, computeOrderTotals } from "@/lib/order-calc";
+import { computeOrderLineTotal, computeOrderTotals, formatOrderNumber } from "@/lib/order-calc";
 import { num } from "@/lib/utils";
 
 export type OrderLineInput = {
@@ -28,10 +28,9 @@ export type AddressInput = {
 export async function nextOrderNumber() {
   const year = new Date().getFullYear();
   const rows = await db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(orders)
-    .where(sql`${orders.orderNumber} LIKE ${`BB-${year}-%`}`);
-  return `BB-${year}-${String(10000 + Number(rows[0]?.n ?? 0) + 1)}`;
+    .select({ n: sql<number>`coalesce(max(${orders.id}), 0)::int` })
+    .from(orders);
+  return formatOrderNumber(year, Number(rows[0]?.n ?? 0));
 }
 
 export async function createOrder(input: {

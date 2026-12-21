@@ -48,3 +48,10 @@ export function computeOrderTotals(
   const total = round2(Math.max(0, gross - clampedDiscount));
   return { subtotal, gst, shipping, discount: clampedDiscount, total, units };
 }
+
+/** Formats a sequential marketplace order reference number for a given year and sequence index. */
+export function formatOrderNumber(year: number, lastSequenceId: number): string {
+  const safeYear = Number.isInteger(year) && year >= 2000 ? year : new Date().getFullYear();
+  const next = Number.isFinite(lastSequenceId) && lastSequenceId >= 0 ? Math.trunc(lastSequenceId) + 1 : 1;
+  return `BB-${safeYear}-${String(10000 + next)}`;
+}
