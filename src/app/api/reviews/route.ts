@@ -5,6 +5,7 @@ import { reviews, products, users, orders, orderItems } from "@/db/schema";
 import { ApiError, ok, parseBody, requireUser, wrap } from "@/lib/api";
 import { notify } from "@/lib/notify";
 import { num } from "@/lib/utils";
+import { parsePositiveIntParam } from "@/lib/validators";
 
 const schema = z.object({
   productId: z.coerce.number().int().positive(),
@@ -25,7 +26,7 @@ async function recalcProductRating(productId: number) {
 }
 
 export const GET = wrap(async (req) => {
-  const productId = Number(req.nextUrl.searchParams.get("productId"));
+  const productId = parsePositiveIntParam(req.nextUrl.searchParams.get("productId"));
   const mine = req.nextUrl.searchParams.get("mine") === "true";
   const me = await requireUser();
 
@@ -121,14 +122,13 @@ export const POST = wrap(async (req) => {
 
 export const DELETE = wrap(async (req) => {
   const me = await requireUser();
-  const id = Number(req.nextUrl.searchParams.get("id"));
-  const productId = Number(req.nextUrl.searchParams.get("productId"));
+  const id = parsePositiveIntParam(req.nextUrl.searchParams.get("id"));
   if (!id) throw new ApiError("Review id is required.", 400);
   const rows = await db.select().from(reviews).where(eq(reviews.id, id)).limit(1);
   if (!rows.length) throw new ApiError("Review not found.", 404);
   if (rows[0].userId !== me.id && me.role !== "admin")
     throw new ApiError("You can only delete your own review.", 403);
   await db.delete(reviews).where(eq(reviews.id, id));
-  if (productId) await recalcProductRating(productId);
+  await recalcProductRating(rows[0].productId);
   return ok({ deleted: id, ratingAvg: num(rows[0].rating) });
 });

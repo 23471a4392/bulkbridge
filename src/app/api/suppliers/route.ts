@@ -3,15 +3,16 @@ import { db } from "@/db";
 import { users, products, orders, reviews } from "@/db/schema";
 import { ok, wrap } from "@/lib/api";
 import { num } from "@/lib/utils";
+import { parsePositiveIntParam } from "@/lib/validators";
 
 /** Public supplier directory with real catalogue and performance metrics. */
 export const GET = wrap(async (req) => {
   const sp = req.nextUrl.searchParams;
   const q = sp.get("q")?.trim();
-  const state = sp.get("state");
+  const state = sp.get("state")?.trim();
   const verifiedOnly = sp.get("verified") !== "false";
-  const id = sp.get("id") ? Number(sp.get("id")) : null;
-  const categoryId = sp.get("category") ? Number(sp.get("category")) : null;
+  const id = parsePositiveIntParam(sp.get("id"));
+  const categoryId = parsePositiveIntParam(sp.get("category"));
 
   const conditions = [eq(users.role, "manufacturer"), eq(users.suspended, false)];
   if (verifiedOnly) conditions.push(eq(users.verificationStatus, "verified"));
