@@ -42,7 +42,14 @@ export function LineChart({
 
   return (
     <div>
-      <svg viewBox="0 0 100 100" preserveAspectRatio="none" style={{ height }} className="w-full">
+      <svg
+        role="img"
+        aria-label={`Trend chart showing values between ${prefix}${Math.round(min).toLocaleString("en-IN")} and ${prefix}${Math.round(max).toLocaleString("en-IN")}`}
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        style={{ height }}
+        className="w-full"
+      >
         <defs>
           <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor={color} stopOpacity="0.45" />
@@ -82,12 +89,16 @@ export function BarChart({
   color?: string;
   prefix?: string;
 }) {
-  const max = Math.max(1, ...data.map((d) => d.value));
-  if (!data.length)
+  const safeData = data.map((d) => ({
+    label: d.label,
+    value: Number.isFinite(d.value) && d.value > 0 ? d.value : 0,
+  }));
+  const max = Math.max(1, ...safeData.map((d) => d.value));
+  if (!safeData.length)
     return <div className="grid h-[200px] place-items-center text-sm text-ivory-mute">No data yet</div>;
   return (
-    <div className="flex items-end gap-2" style={{ height }}>
-      {data.map((d) => (
+    <div role="img" aria-label={`Bar chart across ${safeData.length} items`} className="flex items-end gap-2" style={{ height }}>
+      {safeData.map((d) => (
         <div key={d.label} className="group flex min-w-0 flex-1 flex-col items-center justify-end gap-2">
           <span className="text-[11px] font-semibold text-ivory-dim opacity-0 transition group-hover:opacity-100">
             {prefix}
@@ -142,7 +153,14 @@ export function DonutChart({
 
   return (
     <div className="flex flex-wrap items-center gap-5">
-      <svg width={size} height={size} viewBox="0 0 100 100" className="shrink-0 -rotate-90">
+      <svg
+        role="img"
+        aria-label={`Donut breakdown across ${data.length} segments summing to ${total}`}
+        width={size}
+        height={size}
+        viewBox="0 0 100 100"
+        className="shrink-0 -rotate-90"
+      >
         <circle cx="50" cy="50" r={radius} fill="none" stroke="#222725" strokeWidth="14" />
         {segments.map((seg) => (
           <circle
@@ -188,7 +206,8 @@ export function ProgressBar({
   tone?: "emerald" | "gold" | "danger";
   label?: string;
 }) {
-  const pct = max > 0 ? Math.min(100, (value / max) * 100) : 0;
+  const safeVal = Number.isFinite(value) && value > 0 ? value : 0;
+  const pct = max > 0 && Number.isFinite(max) ? Math.max(0, Math.min(100, (safeVal / max) * 100)) : 0;
   const tones = { emerald: "bg-emerald", gold: "bg-gold", danger: "bg-danger" };
   return (
     <div>
@@ -198,7 +217,14 @@ export function ProgressBar({
           <span>{Math.round(pct)}%</span>
         </div>
       )}
-      <div className="h-2 w-full overflow-hidden rounded-full bg-graphite-2">
+      <div
+        role="progressbar"
+        aria-label={label ?? "Progress"}
+        aria-valuenow={Math.round(pct)}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        className="h-2 w-full overflow-hidden rounded-full bg-graphite-2"
+      >
         <div className={cn("h-full rounded-full transition-all duration-500", tones[tone])} style={{ width: `${pct}%` }} />
       </div>
     </div>
