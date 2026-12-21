@@ -1,6 +1,15 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { ZodError, type ZodTypeAny } from "zod";
 import { getCurrentUser, type PublicUser, type Role } from "@/lib/auth";
+import {
+  paginationMeta,
+  parsePagination,
+  parseRecordId,
+  type PaginationMeta,
+  type PaginationParams,
+} from "@/lib/api-pagination";
+
+export { paginationMeta, parsePagination, parseRecordId, type PaginationMeta, type PaginationParams };
 
 export class ApiError extends Error {
   status: number;
@@ -90,7 +99,7 @@ export function wrap(handler: Handler) {
 
 export async function paramId(ctx: { params: Promise<Record<string, string>> }) {
   const p = await ctx.params;
-  const id = Number(p.id);
-  if (!Number.isFinite(id) || id <= 0) throw new ApiError("Invalid record id", 400);
+  const id = parseRecordId(p.id);
+  if (!id) throw new ApiError("Invalid record id", 400);
   return id;
 }
