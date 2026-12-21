@@ -1,18 +1,27 @@
 import { z } from "zod";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { quotations, products, users, addresses } from "@/db/schema";
+import { quotations, products, users } from "@/db/schema";
 import { ApiError, ok, parseBody, requireUser, wrap } from "@/lib/api";
 import { notify, parseThread } from "@/lib/notify";
 import { num, round2 } from "@/lib/utils";
 
+const QUOTATION_STATUSES = [
+  "requested",
+  "quoted",
+  "countered",
+  "accepted",
+  "rejected",
+  "cancelled",
+] as const;
+
 const schema = z.object({
   sellerId: z.coerce.number().int().positive(),
   productId: z.coerce.number().int().positive().optional(),
-  productName: z.string().max(160).optional(),
+  productName: z.string().trim().max(160).optional(),
   quantity: z.coerce.number().int().positive("Quantity must be greater than zero"),
   targetPrice: z.coerce.number().positive("Enter your target unit price").optional(),
-  message: z.string().min(10, "Add at least 10 characters of context").max(2000),
+  message: z.string().trim().min(10, "Add at least 10 characters of context").max(2000),
   validityDays: z.coerce.number().int().min(1).max(120).optional(),
 });
 
@@ -28,14 +37,22 @@ function decorate(q: typeof quotations.$inferSelect) {
 export const GET = wrap(async (req) => {
   const me = await requireUser();
   const scope = req.nextUrl.searchParams.get("scope") ?? "all";
-  const status = req.nextUrl.searchParams.get("status");
+  if (scope !== "all" && scope !== "buy") {
+    throw new ApiError("Invalid quotation scope.", 400);
+  }
+  const statusParam = req.nextUrl.searchParams.get("status")?.trim();
 
   const conditions = [];
   if (me.role === "manufacturer") conditions.push(eq(quotations.sellerId, me.id));
   else if (me.role === "admin") {
     if (scope === "buy") conditions.push(eq(quotations.buyerId, me.id));
   } else conditions.push(eq(quotations.buyerId, me.id));
-  if (status) conditions.push(eq(quotations.status, status as never));
+  if (statusParam && statusParam !== "all") {
+    if (!QUOTATION_STATUSES.includes(statusParam as (typeof QUOTATION_STATUSES)[number])) {
+      throw new ApiError("Invalid quotation status filter.", 400);
+    }
+    conditions.push(eq(quotations.status, statusParam as (typeof QUOTATION_STATUSES)[number]));
+  }
 
   const rows = await db
     .select()
@@ -74,10 +91,11 @@ export const POST = wrap(async (req) => {
   if (seller.suspended) throw new ApiError("This supplier is suspended.", 400);
   if (seller.id === me.id) throw new ApiError("You cannot request a quote from yourself.", 400);
 
-  let productName = body.productName ?? null;
+  let productName = body.productName || null;
   if (body.productId) {
     const [product] = await db.select().from(products).where(eq(products.id, body.productId)).limit(1);
     if (!product) throw new ApiError("Product not found.", 404);
+    if (product.status !== "approved") throw new ApiError("Quotations can only be requested for approved products.", 400);
     if (product.sellerId !== seller.id) throw new ApiError("This product does not belong to the selected supplier.", 400);
     if (body.quantity < product.moq)
       throw new ApiError(`Requested quantity is below the supplier MOQ of ${product.moq} ${product.unit}.`, 400);
@@ -85,7 +103,7 @@ export const POST = wrap(async (req) => {
   }
   if (!productName) throw new ApiError("Select a product or describe what you need.", 422);
 
-  const seq = await db.select({ n: sql<number>`count(*)::int` }).from(quotations);
+  const seq = await db.select({ n: sql<number>`coalesce(max(${quotations.id}), 0)::int` }).from(quotations);
   const quoteNumber = `QT-${new Date().getFullYear()}-${String(Number(seq[0]?.n ?? 0) + 1).padStart(4, "0")}`;
 
   const created = await db
