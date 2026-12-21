@@ -114,29 +114,35 @@ export function ProductCard({
           type="button"
           onClick={toggleWishlist}
           disabled={saving}
-          aria-label="Toggle wishlist"
+          aria-pressed={liked}
+          aria-label={liked ? `Remove ${product.name} from wishlist` : `Save ${product.name} to wishlist`}
+          title={liked ? "Remove from wishlist" : "Save to wishlist"}
           className={cn(
-            "grid h-8 w-8 place-items-center rounded-lg border backdrop-blur transition",
+            "grid h-8 w-8 place-items-center rounded-lg border backdrop-blur transition focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald/70",
             liked
               ? "border-gold/60 bg-gold/20 text-gold"
               : "border-graphite-3 bg-charcoal/70 text-ivory-mute hover:text-gold"
           )}
         >
-          <Heart className={cn("h-4 w-4", liked && "fill-gold")} />
+          <Heart aria-hidden="true" className={cn("h-4 w-4", liked && "fill-gold")} />
         </button>
         {onToggleCompare && (
           <button
             type="button"
             onClick={() => onToggleCompare(product.id)}
-            aria-label="Compare product"
+            aria-pressed={Boolean(compareSelected)}
+            aria-label={
+              compareSelected ? `Remove ${product.name} from comparison` : `Compare ${product.name}`
+            }
+            title={compareSelected ? "Remove from comparison" : "Add to comparison"}
             className={cn(
-              "grid h-8 w-8 place-items-center rounded-lg border backdrop-blur transition",
+              "grid h-8 w-8 place-items-center rounded-lg border backdrop-blur transition focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald/70",
               compareSelected
                 ? "border-emerald/60 bg-emerald/20 text-emerald"
                 : "border-graphite-3 bg-charcoal/70 text-ivory-mute hover:text-emerald"
             )}
           >
-            <GitCompareArrows className="h-4 w-4" />
+            <GitCompareArrows aria-hidden="true" className="h-4 w-4" />
           </button>
         )}
       </div>
@@ -156,7 +162,7 @@ export function ProductCard({
           <span className="truncate">{product.seller?.businessName ?? product.seller?.name ?? "BULKBRIDGE supplier"}</span>
           {product.seller?.city && (
             <span className="flex shrink-0 items-center gap-0.5">
-              <MapPin className="h-3 w-3" />
+              <MapPin aria-hidden="true" className="h-3 w-3" />
               {product.seller.city}
             </span>
           )}
@@ -165,7 +171,7 @@ export function ProductCard({
         <div className="mt-2 flex items-center gap-2">
           <Stars value={product.ratingAvg} />
           <span className="text-xs text-ivory-mute">
-            {product.ratingAvg ? product.ratingAvg.toFixed(1) : "New"} ({product.ratingCount})
+            {product.ratingCount > 0 ? product.ratingAvg.toFixed(1) : "New"} ({product.ratingCount})
           </span>
         </div>
 
