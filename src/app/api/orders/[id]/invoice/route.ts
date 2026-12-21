@@ -2,15 +2,10 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { orders, orderItems, users } from "@/db/schema";
 import { ApiError, paramId, requireUser, wrap } from "@/lib/api";
+import { escapeHtml, safeDownloadFilename } from "@/lib/sanitize";
 import { formatDate, num, round2 } from "@/lib/utils";
 
-function esc(value: unknown) {
-  return String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
+const esc = escapeHtml;
 
 /** Returns a printable, GST-compliant tax invoice as an HTML document. */
 export const GET = wrap(async (req, ctx) => {
@@ -163,7 +158,9 @@ export const GET = wrap(async (req, ctx) => {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "no-store",
       ...(download
-        ? { "Content-Disposition": `attachment; filename="invoice-${order.orderNumber}.html"` }
+        ? {
+            "Content-Disposition": `attachment; filename="${safeDownloadFilename(`invoice-${order.orderNumber}.html`, "invoice.html")}"`,
+          }
         : {}),
     },
   });
