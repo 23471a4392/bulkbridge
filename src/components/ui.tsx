@@ -4,6 +4,7 @@ import Link from "next/link";
 import {
   forwardRef,
   useEffect,
+  useId,
   useState,
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
@@ -278,6 +279,9 @@ export function Modal({
   footer?: ReactNode;
   size?: "sm" | "md" | "lg" | "xl";
 }) {
+  const titleId = useId();
+  const descriptionId = useId();
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -293,8 +297,17 @@ export function Modal({
   const widths = { sm: "max-w-md", md: "max-w-2xl", lg: "max-w-4xl", xl: "max-w-6xl" };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-4 backdrop-blur-sm sm:items-center">
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-4 backdrop-blur-sm sm:items-center"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={description ? descriptionId : undefined}
         className={cn(
           "animate-fade-up w-full rounded-2xl border border-graphite-3 bg-graphite shadow-2xl",
           widths[size]
@@ -302,13 +315,19 @@ export function Modal({
       >
         <div className="flex items-start justify-between gap-4 border-b border-graphite-3 px-5 py-4">
           <div>
-            <h3 className="font-display text-lg font-bold text-ivory">{title}</h3>
-            {description && <p className="mt-0.5 text-sm text-ivory-mute">{description}</p>}
+            <h3 id={titleId} className="font-display text-lg font-bold text-ivory">
+              {title}
+            </h3>
+            {description && (
+              <p id={descriptionId} className="mt-0.5 text-sm text-ivory-mute">
+                {description}
+              </p>
+            )}
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-ivory-mute transition hover:bg-graphite-2 hover:text-ivory"
+            className="rounded-lg p-1.5 text-ivory-mute transition hover:bg-graphite-2 hover:text-ivory focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald/70"
             aria-label="Close dialog"
           >
             <X className="h-5 w-5" />
@@ -377,12 +396,12 @@ export function TD({ children, className }: { children?: ReactNode; className?: 
 /* -------------------------------- Feedback -------------------------------- */
 
 export function Spinner({ className }: { className?: string }) {
-  return <Loader2 className={cn("h-5 w-5 animate-spin text-emerald", className)} />;
+  return <Loader2 aria-hidden="true" className={cn("h-5 w-5 animate-spin text-emerald", className)} />;
 }
 
 export function Loading({ label = "Loading data…" }: { label?: string }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-3 py-16 text-ivory-mute">
+    <div role="status" aria-live="polite" className="flex flex-col items-center justify-center gap-3 py-16 text-ivory-mute">
       <Spinner className="h-7 w-7" />
       <p className="text-sm">{label}</p>
     </div>
@@ -411,13 +430,19 @@ export function EmptyState({
 }
 
 export function Stars({ value, size = 14 }: { value: number; size?: number }) {
+  const safeValue = Number.isFinite(value) ? Math.max(0, Math.min(5, value)) : 0;
   return (
-    <span className="inline-flex items-center gap-0.5">
+    <span
+      role="img"
+      aria-label={`${safeValue.toFixed(1)} out of 5 stars`}
+      className="inline-flex items-center gap-0.5"
+    >
       {[1, 2, 3, 4, 5].map((i) => (
         <Star
           key={i}
+          aria-hidden="true"
           style={{ width: size, height: size }}
-          className={i <= Math.round(value) ? "fill-gold text-gold" : "text-graphite-3"}
+          className={i <= Math.round(safeValue) ? "fill-gold text-gold" : "text-graphite-3"}
         />
       ))}
     </span>
@@ -471,11 +496,13 @@ export function Tabs({
   onChange: (key: string) => void;
 }) {
   return (
-    <div className="flex flex-wrap gap-1 rounded-xl border border-graphite-3 bg-charcoal/50 p-1">
+    <div role="tablist" className="flex flex-wrap gap-1 rounded-xl border border-graphite-3 bg-charcoal/50 p-1">
       {tabs.map((t) => (
         <button
           key={t.key}
           type="button"
+          role="tab"
+          aria-selected={active === t.key}
           onClick={() => onChange(t.key)}
           className={cn(
             "rounded-lg px-3.5 py-2 text-sm font-semibold transition",
@@ -514,17 +541,29 @@ export function Pagination({
 }) {
   if (pages <= 1) return null;
   return (
-    <div className="mt-6 flex items-center justify-center gap-2">
-      <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => onPage(page - 1)}>
+    <nav aria-label="Pagination" className="mt-6 flex items-center justify-center gap-2">
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={page <= 1}
+        aria-label="Previous page"
+        onClick={() => onPage(page - 1)}
+      >
         Previous
       </Button>
-      <span className="px-3 text-sm text-ivory-mute">
+      <span className="px-3 text-sm text-ivory-mute" aria-current="page">
         Page {page} of {pages}
       </span>
-      <Button size="sm" variant="outline" disabled={page >= pages} onClick={() => onPage(page + 1)}>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={page >= pages}
+        aria-label="Next page"
+        onClick={() => onPage(page + 1)}
+      >
         Next
       </Button>
-    </div>
+    </nav>
   );
 }
 
