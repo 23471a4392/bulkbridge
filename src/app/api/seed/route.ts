@@ -1,5 +1,5 @@
 import { seedDatabase } from "@/lib/seed";
-import { ok, requireRole, wrap } from "@/lib/api";
+import { ApiError, ok, requireRole, wrap } from "@/lib/api";
 
 /**
  * POST /api/seed  — administrator-only reseeding of the demo dataset.
@@ -14,6 +14,12 @@ export const POST = wrap(async (req) => {
 });
 
 export const GET = wrap(async () => {
+  if (process.env.NODE_ENV === "production" && process.env.ALLOW_PUBLIC_SEED !== "true") {
+    await requireRole("admin");
+  }
+  if (process.env.DISABLE_AUTO_SEED === "true") {
+    throw new ApiError("Auto-seeding is disabled in this environment.", 403);
+  }
   const result = await seedDatabase();
   return ok(result);
 });
