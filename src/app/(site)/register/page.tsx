@@ -10,6 +10,7 @@ import { setSessionUser } from "@/lib/session-store";
 import type { PublicUser } from "@/lib/auth";
 import { Button, Card, Field, Input, Textarea } from "@/components/ui";
 import { homeForRole } from "@/lib/safe-redirect";
+import { isSafeWebsiteUrl, isValidGstin, normalizeGstin } from "@/lib/validators";
 
 const ROLES = [
   {
@@ -95,12 +96,15 @@ export default function RegisterPage() {
   function validateStep2() {
     const e: Record<string, string> = {};
     if (form.businessName.trim().length < 2) e.businessName = "Business name is required";
-    if (form.gstin && !/^[0-9A-Z]{15}$/.test(form.gstin.toUpperCase()))
+    if (form.gstin.trim() && !isValidGstin(form.gstin))
       e.gstin = "GSTIN must be exactly 15 alphanumeric characters";
     if (form.phone.replace(/\D/g, "").length < 6) e.phone = "Enter a valid phone number";
+    if (form.website.trim() && !isSafeWebsiteUrl(form.website))
+      e.website = "Website must start with http:// or https://";
     if (form.city.trim().length < 2) e.city = "City is required";
     if (form.state.trim().length < 2) e.state = "State is required";
-    if (form.postalCode && !/^[0-9]{5,10}$/.test(form.postalCode)) e.postalCode = "Enter a valid postal code";
+    if (form.postalCode.trim() && !/^[0-9]{5,10}$/.test(form.postalCode.trim()))
+      e.postalCode = "Enter a valid postal code";
     setErrors(e);
     return Object.keys(e).length === 0;
   }
@@ -123,7 +127,7 @@ export default function RegisterPage() {
           email: form.email.trim(),
           password: form.password,
           businessName: form.businessName.trim(),
-          gstin: form.gstin.toUpperCase().trim(),
+          gstin: normalizeGstin(form.gstin),
           phone: form.phone.trim(),
           website: form.website.trim(),
           address: form.address.trim(),
@@ -172,6 +176,7 @@ export default function RegisterPage() {
                 <button
                   key={r.value}
                   type="button"
+                  aria-pressed={form.role === r.value}
                   onClick={() => set("role", r.value)}
                   className={`rounded-xl border p-4 text-left transition ${
                     form.role === r.value
@@ -179,7 +184,7 @@ export default function RegisterPage() {
                       : "border-graphite-3 bg-charcoal/40 hover:border-gold/50"
                   }`}
                 >
-                  <r.icon className={`h-5 w-5 ${form.role === r.value ? "text-emerald" : "text-gold"}`} />
+                  <r.icon aria-hidden="true" className={`h-5 w-5 ${form.role === r.value ? "text-emerald" : "text-gold"}`} />
                   <p className="mt-3 font-display text-sm font-bold text-ivory">{r.label}</p>
                   <p className="mt-1 text-[11px] leading-relaxed text-ivory-mute">{r.text}</p>
                 </button>
@@ -187,7 +192,7 @@ export default function RegisterPage() {
             </div>
             {form.role !== "retailer" && (
               <p className="mt-4 flex items-start gap-2 rounded-lg border border-gold/30 bg-gold/10 p-3 text-xs text-gold">
-                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
+                <ShieldCheck aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
                 {form.role === "manufacturer"
                   ? "Manufacturers must be verified by an administrator before products can be published. You can build your catalogue immediately after registration."
                   : "Wholesaler accounts are verified before bulk purchase limits are lifted."}
@@ -210,43 +215,43 @@ export default function RegisterPage() {
             {step === 1 ? (
               <div className="mt-4 grid gap-4 sm:grid-cols-2">
                 <Field label="Full name" required error={errors.name}>
-                  <Input value={form.name} onChange={(e) => set("name", e.target.value)} placeholder="Rohan Mehta" />
+                  <Input autoComplete="name" value={form.name} onChange={(e) => set("name", e.target.value)} placeholder="Rohan Mehta" />
                 </Field>
                 <Field label="Work email" required error={errors.email}>
-                  <Input type="email" value={form.email} onChange={(e) => set("email", e.target.value)} placeholder="you@company.com" />
+                  <Input type="email" autoComplete="email" value={form.email} onChange={(e) => set("email", e.target.value)} placeholder="you@company.com" />
                 </Field>
                 <Field label="Password" required error={errors.password} hint="Minimum 8 characters, one capital letter and one number.">
-                  <Input type="password" value={form.password} onChange={(e) => set("password", e.target.value)} />
+                  <Input type="password" autoComplete="new-password" value={form.password} onChange={(e) => set("password", e.target.value)} />
                 </Field>
                 <Field label="Confirm password" required error={errors.confirm}>
-                  <Input type="password" value={form.confirm} onChange={(e) => set("confirm", e.target.value)} />
+                  <Input type="password" autoComplete="new-password" value={form.confirm} onChange={(e) => set("confirm", e.target.value)} />
                 </Field>
               </div>
             ) : (
               <div className="mt-4 grid gap-4 sm:grid-cols-2">
                 <Field label="Business / trade name" required error={errors.businessName}>
-                  <Input value={form.businessName} onChange={(e) => set("businessName", e.target.value)} placeholder="Nextron Electronics Pvt Ltd" />
+                  <Input autoComplete="organization" value={form.businessName} onChange={(e) => set("businessName", e.target.value)} placeholder="Nextron Electronics Pvt Ltd" />
                 </Field>
                 <Field label="GSTIN" error={errors.gstin} hint="15 characters, e.g. 27AABCN1234K1Z5">
-                  <Input value={form.gstin} onChange={(e) => set("gstin", e.target.value.toUpperCase())} maxLength={15} placeholder="27AABCN1234K1Z5" />
+                  <Input value={form.gstin} onChange={(e) => set("gstin", normalizeGstin(e.target.value))} maxLength={15} placeholder="27AABCN1234K1Z5" />
                 </Field>
                 <Field label="Phone" required error={errors.phone}>
-                  <Input value={form.phone} onChange={(e) => set("phone", e.target.value)} placeholder="+91 98200 44112" />
+                  <Input type="tel" autoComplete="tel" value={form.phone} onChange={(e) => set("phone", e.target.value)} placeholder="+91 98200 44112" />
                 </Field>
-                <Field label="Website">
-                  <Input value={form.website} onChange={(e) => set("website", e.target.value)} placeholder="https://company.com" />
+                <Field label="Website" error={errors.website}>
+                  <Input type="url" autoComplete="url" value={form.website} onChange={(e) => set("website", e.target.value)} placeholder="https://company.com" />
                 </Field>
                 <Field label="City" required error={errors.city}>
-                  <Input value={form.city} onChange={(e) => set("city", e.target.value)} placeholder="Pune" />
+                  <Input autoComplete="address-level2" value={form.city} onChange={(e) => set("city", e.target.value)} placeholder="Pune" />
                 </Field>
                 <Field label="State" required error={errors.state}>
-                  <Input value={form.state} onChange={(e) => set("state", e.target.value)} placeholder="Maharashtra" />
+                  <Input autoComplete="address-level1" value={form.state} onChange={(e) => set("state", e.target.value)} placeholder="Maharashtra" />
                 </Field>
                 <Field label="Postal code" error={errors.postalCode}>
-                  <Input value={form.postalCode} onChange={(e) => set("postalCode", e.target.value)} placeholder="411019" />
+                  <Input autoComplete="postal-code" value={form.postalCode} onChange={(e) => set("postalCode", e.target.value)} placeholder="411019" />
                 </Field>
                 <Field label="Registered address">
-                  <Input value={form.address} onChange={(e) => set("address", e.target.value)} placeholder="Plot 42, MIDC Industrial Area" />
+                  <Input autoComplete="street-address" value={form.address} onChange={(e) => set("address", e.target.value)} placeholder="Plot 42, MIDC Industrial Area" />
                 </Field>
                 <Field label="About your business" className="sm:col-span-2">
                   <Textarea rows={3} value={form.bio} onChange={(e) => set("bio", e.target.value)} placeholder="What do you manufacture or distribute? Certifications, capacity, key markets…" />
@@ -255,7 +260,7 @@ export default function RegisterPage() {
             )}
 
             {serverError && (
-              <p className="mt-4 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-xs font-medium text-danger">
+              <p role="alert" className="mt-4 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-xs font-medium text-danger">
                 {serverError}
               </p>
             )}
