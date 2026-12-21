@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   orders,
@@ -71,7 +71,7 @@ export const GET = wrap(async () => {
         .from(orders)
         .where(eq(orders.sellerId, me.id))
         .groupBy(sql`to_char(${orders.createdAt}, 'YYYY-MM')`)
-        .orderBy(sql`to_char(${orders.createdAt}, 'YYYY-MM')`)
+        .orderBy(desc(sql`to_char(${orders.createdAt}, 'YYYY-MM')`))
         .limit(12),
       db
         .select()
@@ -140,19 +140,22 @@ export const GET = wrap(async () => {
         wonQuotations: Number(quoteAgg[0]?.won ?? 0),
         inquiries: Number(inquiryAgg[0]?.total ?? 0),
         openInquiries: Number(inquiryAgg[0]?.open ?? 0),
-        avgRating: Math.round(num(reviewAgg[0]?.avg ?? 0) * 100) / 100,
+        avgRating: round2(num(reviewAgg[0]?.avg ?? 0)),
         reviewCount: Number(reviewAgg[0]?.n ?? 0),
       },
       ordersByStatus: statusAgg.map((s) => ({ status: s.status, count: Number(s.n) })),
-      monthly: monthly.map((m) => ({ month: m.month, revenue: num(m.revenue), orders: Number(m.orders) })),
+      monthly: monthly
+        .slice()
+        .reverse()
+        .map((m) => ({ month: m.month, revenue: round2(num(m.revenue)), orders: Number(m.orders) })),
       lowStock: lowStock.map((l) => ({ id: l.id, name: l.name, sku: l.sku, stock: l.stock, unit: l.unit, threshold: l.lowStockThreshold })),
-      topProducts: topProducts.map((t) => ({ name: t.name, units: Number(t.units), revenue: num(t.revenue) })),
+      topProducts: topProducts.map((t) => ({ name: t.name, units: Number(t.units), revenue: round2(num(t.revenue)) })),
       recentOrders: recentOrders.map((r) => ({
         id: r.order.id,
         orderNumber: r.order.orderNumber,
         status: r.order.status,
         paymentStatus: r.order.paymentStatus,
-        total: num(r.order.total),
+        total: round2(num(r.order.total)),
         createdAt: r.order.createdAt,
         buyer: r.buyer?.businessName ?? r.buyer?.name ?? "—",
       })),
@@ -185,7 +188,7 @@ export const GET = wrap(async () => {
         .from(orders)
         .where(eq(orders.buyerId, me.id))
         .groupBy(sql`to_char(${orders.createdAt}, 'YYYY-MM')`)
-        .orderBy(sql`to_char(${orders.createdAt}, 'YYYY-MM')`)
+        .orderBy(desc(sql`to_char(${orders.createdAt}, 'YYYY-MM')`))
         .limit(12),
       db
         .select({ order: orders, seller: users })
@@ -244,25 +247,29 @@ export const GET = wrap(async () => {
       reviewsWritten: Number(reviewCount[0]?.n ?? 0),
     },
     ordersByStatus: statusAgg.map((s) => ({ status: s.status, count: Number(s.n) })),
-    monthly: monthly.map((m) => ({ month: m.month, spend: num(m.spend) })),
-    categorySpend: categorySpend.map((c) => ({ name: c.name, spend: num(c.spend) })),
+    monthly: monthly
+      .slice()
+      .reverse()
+      .map((m) => ({ month: m.month, spend: round2(num(m.spend)) })),
+    categorySpend: categorySpend.map((c) => ({ name: c.name, spend: round2(num(c.spend)) })),
     recentOrders: recentOrders.map((r) => ({
       id: r.order.id,
       orderNumber: r.order.orderNumber,
       status: r.order.status,
       paymentStatus: r.order.paymentStatus,
-      total: num(r.order.total),
+      total: round2(num(r.order.total)),
       createdAt: r.order.createdAt,
       seller: r.seller?.businessName ?? r.seller?.name ?? "—",
     })),
     recommended: (
       await db
-        .select()
+        .select({ product: products })
         .from(products)
-        .where(and(eq(products.status, "approved"), sql`${products.stock} > 0`))
+        .innerJoin(users, eq(products.sellerId, users.id))
+        .where(and(eq(products.status, "approved"), eq(users.suspended, false), sql`${products.stock} > 0`))
         .orderBy(desc(sql`${products.ratingAvg}::numeric`), desc(products.unitsSold))
         .limit(4)
-    ).map((p) => ({ ...p, price: num(p.price), ratingAvg: num(p.ratingAvg) })),
+    ).map((r) => ({ ...r.product, price: num(r.product.price), ratingAvg: num(r.product.ratingAvg) })),
   });
 });
 
