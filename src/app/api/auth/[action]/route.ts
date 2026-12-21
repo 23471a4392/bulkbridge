@@ -12,7 +12,9 @@ import {
 } from "@/lib/auth";
 import { ApiError, ok, parseBody, requireUser, wrap } from "@/lib/api";
 import { notify } from "@/lib/notify";
+import { authRateLimiter } from "@/lib/rate-limit";
 import { ref } from "@/lib/utils";
+import { GSTIN_BASIC_REGEX, isSafeWebsiteUrl } from "@/lib/validators";
 
 const registerSchema = z.object({
   name: z.string().min(2, "Full name must be at least 2 characters"),
@@ -42,10 +44,20 @@ const loginSchema = z.object({
 
 const profileSchema = z.object({
   name: z.string().min(2).optional(),
-  phone: z.string().optional(),
-  businessName: z.string().optional(),
-  gstin: z.string().optional(),
-  website: z.string().optional(),
+  phone: z.string().min(6).optional().or(z.literal("")),
+  businessName: z.string().min(2).optional().or(z.literal("")),
+  gstin: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(GSTIN_BASIC_REGEX, "GSTIN must be 15 alphanumeric characters")
+    .optional()
+    .or(z.literal("")),
+  website: z
+    .string()
+    .refine((v) => !v.trim() || isSafeWebsiteUrl(v), "Website must start with http:// or https://")
+    .optional()
+    .or(z.literal("")),
   bio: z.string().max(600).optional(),
   address: z.string().optional(),
   city: z.string().optional(),
@@ -58,6 +70,16 @@ const profileSchema = z.object({
   submitVerification: z.boolean().optional(),
 });
 
+function enforceAuthRateLimit(req: Request, action: string) {
+  const forwarded = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  const realIp = req.headers.get("x-real-ip")?.trim();
+  const clientId = forwarded || realIp || "local";
+  const result = authRateLimiter.check(`${action}:${clientId}`);
+  if (!result.allowed) {
+    throw new ApiError("Too many requests. Please wait a minute and try again.", 429);
+  }
+}
+
 async function findUserByEmail(email: string) {
   const rows = await db.select().from(users).where(eq(users.email, email)).limit(1);
   return rows[0];
@@ -67,6 +89,7 @@ export const POST = wrap(async (req, ctx) => {
   const { action } = await ctx.params;
 
   if (action === "register") {
+    enforceAuthRateLimit(req, "register");
     const body = await parseBody(req, registerSchema);
     const existing = await findUserByEmail(body.email);
     if (existing) throw new ApiError("An account with this email already exists.", 409);
@@ -115,6 +138,7 @@ export const POST = wrap(async (req, ctx) => {
   }
 
   if (action === "login") {
+    enforceAuthRateLimit(req, "login");
     const body = await parseBody(req, loginSchema);
     const user = await findUserByEmail(body.email);
     if (!user) throw new ApiError("Invalid email or password.", 401);
@@ -139,6 +163,7 @@ export const POST = wrap(async (req, ctx) => {
   }
 
   if (action === "forgot-password") {
+    enforceAuthRateLimit(req, "forgot-password");
     const schema = z.object({ email: z.string().email() });
     const body = await parseBody(req, schema);
     const user = await findUserByEmail(body.email.toLowerCase());
