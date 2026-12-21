@@ -308,10 +308,11 @@ export function ProductDetail({ productId }: { productId: number }) {
               <Field label={`Quantity (${product.unit})`} className="w-40">
                 <div className="flex items-center gap-1 rounded-lg border border-graphite-3 bg-charcoal/60 p-1">
                   <button type="button" onClick={() => setQty((q) => Math.max(product.moq, q - Math.max(1, Math.round(product.moq / 4))))} className="grid h-8 w-8 place-items-center rounded-md text-ivory-dim hover:bg-graphite-2" aria-label="Decrease quantity">
-                    <Minus className="h-4 w-4" />
+                    <Minus aria-hidden="true" className="h-4 w-4" />
                   </button>
                   <input
                     type="number"
+                    aria-label={`Quantity in ${product.unit}`}
                     value={qty}
                     min={product.moq}
                     max={product.stock}
@@ -319,7 +320,7 @@ export function ProductDetail({ productId }: { productId: number }) {
                     className="h-8 w-full min-w-0 bg-transparent text-center text-sm font-semibold text-ivory focus:outline-none"
                   />
                   <button type="button" onClick={() => setQty((q) => Math.min(product.stock, q + Math.max(1, Math.round(product.moq / 4))))} className="grid h-8 w-8 place-items-center rounded-md text-ivory-dim hover:bg-graphite-2" aria-label="Increase quantity">
-                    <Plus className="h-4 w-4" />
+                    <Plus aria-hidden="true" className="h-4 w-4" />
                   </button>
                 </div>
               </Field>
@@ -340,13 +341,13 @@ export function ProductDetail({ productId }: { productId: number }) {
             </div>
 
             <div className="mt-5 flex flex-wrap gap-2">
-              <Button size="lg" disabled={product.stock <= 0 || saving || qty > product.stock} loading={saving} onClick={() => addToCart(false)} icon={<ShoppingCart className="h-4 w-4" />}>
+              <Button size="lg" disabled={product.stock <= 0 || saving || qty > product.stock} loading={saving} onClick={() => addToCart(false)} icon={<ShoppingCart aria-hidden="true" className="h-4 w-4" />}>
                 Add to cart
               </Button>
               <Button size="lg" variant="gold" disabled={product.stock <= 0 || saving || qty > product.stock} loading={saving} onClick={() => addToCart(true)}>
                 Buy now
               </Button>
-              <Button size="lg" variant="outline" onClick={toggleWishlist} icon={<Heart className={`h-4 w-4 ${wishlisted ? "fill-gold text-gold" : ""}`} />}>
+              <Button size="lg" variant="outline" aria-pressed={wishlisted} onClick={toggleWishlist} icon={<Heart aria-hidden="true" className={`h-4 w-4 ${wishlisted ? "fill-gold text-gold" : ""}`} />}>
                 {wishlisted ? "Saved" : "Wishlist"}
               </Button>
             </div>
@@ -519,6 +520,11 @@ function QuoteModal({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    const message = form.message.trim();
+    if (message.length < 10) {
+      toast.error("Requirements too short", "Please add at least 10 characters of context.");
+      return;
+    }
     setSaving(true);
     try {
       await api("/api/quotations", {
@@ -528,7 +534,7 @@ function QuoteModal({
           productId: product.id,
           quantity: Number(form.quantity),
           targetPrice: form.targetPrice ? Number(form.targetPrice) : undefined,
-          message: form.message,
+          message,
           validityDays: Number(form.validityDays),
         },
       });
@@ -559,7 +565,7 @@ function QuoteModal({
           </Select>
         </Field>
         <Field label="Requirements" required hint="Packaging, delivery schedule, credit terms, customisation…">
-          <Textarea rows={4} value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} placeholder="We need 5,000 units delivered to Delhi NCR in two shipments with 30-day credit." required />
+          <Textarea rows={4} minLength={10} value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} placeholder="We need 5,000 units delivered to Delhi NCR in two shipments with 30-day credit." required />
         </Field>
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
@@ -577,9 +583,15 @@ function InquiryModal({ open, onClose, product }: { open: boolean; onClose: () =
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    const subject = form.subject.trim();
+    const message = form.message.trim();
+    if (subject.length < 3 || message.length < 10) {
+      toast.error("Incomplete inquiry", "Enter a subject (3+ chars) and message (10+ chars).");
+      return;
+    }
     setSaving(true);
     try {
-      await api("/api/inquiries", { method: "POST", body: { productId: product.id, subject: form.subject, message: form.message } });
+      await api("/api/inquiries", { method: "POST", body: { productId: product.id, subject, message } });
       toast.success("Inquiry sent", "The supplier will reply from their dashboard.");
       setForm({ subject: "", message: "" });
       onClose();
@@ -615,9 +627,15 @@ function ReviewModal({ open, onClose, productId, onDone }: { open: boolean; onCl
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    const title = form.title.trim();
+    const comment = form.comment.trim();
+    if (title.length < 3 || comment.length < 10) {
+      toast.error("Incomplete review", "Enter a headline (3+ chars) and review comment (10+ chars).");
+      return;
+    }
     setSaving(true);
     try {
-      await api("/api/reviews", { method: "POST", body: { productId, rating: form.rating, title: form.title, comment: form.comment } });
+      await api("/api/reviews", { method: "POST", body: { productId, rating: form.rating, title, comment } });
       toast.success("Review published", "Thank you for helping other buyers.");
       onClose();
       onDone();
@@ -632,11 +650,13 @@ function ReviewModal({ open, onClose, productId, onDone }: { open: boolean; onCl
     <Modal open={open} onClose={onClose} title="Rate this product" description="Reviews are limited to buyers with a delivered order.">
       <form onSubmit={submit} className="space-y-4">
         <Field label="Rating" required>
-          <div className="flex gap-1.5">
+          <div role="radiogroup" aria-label="Product star rating" className="flex gap-1.5">
             {[1, 2, 3, 4, 5].map((n) => (
               <button
                 key={n}
                 type="button"
+                aria-label={`Rate ${n} out of 5 stars`}
+                aria-pressed={form.rating === n}
                 onClick={() => setForm({ ...form, rating: n })}
                 className={`grid h-10 w-10 place-items-center rounded-lg border font-display font-bold transition ${
                   n <= form.rating ? "border-gold bg-gold/15 text-gold" : "border-graphite-3 text-ivory-mute hover:border-gold/50"
