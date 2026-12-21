@@ -35,6 +35,7 @@ import {
   Textarea,
   Thumb,
 } from "@/components/ui";
+import { validatePaymentPayload, type PaymentMethod } from "@/lib/payment-validation";
 import { formatDateTime, money, ORDER_FLOW } from "@/lib/utils";
 
 type TimelineEvent = { status: string; label: string; at: string; by: string; note?: string };
@@ -88,7 +89,16 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   const [payOpen, setPayOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewProduct, setReviewProduct] = useState<{ id: number; name: string } | null>(null);
-  const [payForm, setPayForm] = useState({ method: "upi", upiId: "", cardNumber: "", cardName: "", cardExpiry: "", cardCvv: "", bank: "" });
+  const [payForm, setPayForm] = useState<{
+    method: PaymentMethod;
+    upiId: string;
+    cardNumber: string;
+    cardName: string;
+    cardExpiry: string;
+    cardCvv: string;
+    bank: string;
+  }>({ method: "upi", upiId: "", cardNumber: "", cardName: "", cardExpiry: "", cardCvv: "", bank: "" });
+  const [payError, setPayError] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
     try {
@@ -140,6 +150,12 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   }
 
   async function pay() {
+    setPayError(null);
+    const check = validatePaymentPayload(payForm);
+    if (!check.ok) {
+      setPayError(check.error);
+      return;
+    }
     setBusy(true);
     try {
       await api("/api/payments", { method: "POST", body: { orderId: Number(id), ...payForm } });
@@ -147,7 +163,9 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       setPayOpen(false);
       await reload();
     } catch (e) {
-      toast.error("Payment failed", e instanceof Error ? e.message : undefined);
+      const msg = e instanceof Error ? e.message : "Payment failed";
+      setPayError(msg);
+      toast.error("Payment failed", msg);
     } finally {
       setBusy(false);
     }
@@ -427,11 +445,27 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         </div>
       </div>
 
-      <Modal open={payOpen} onClose={() => setPayOpen(false)} title={`Pay ${money(order.total)}`} description="Simulated gateway — validate your instrument then confirm.">
+      <Modal
+        open={payOpen}
+        onClose={() => {
+          setPayError(null);
+          setPayOpen(false);
+        }}
+        title={`Pay ${money(order.total)}`}
+        description="Simulated gateway — validate your instrument then confirm."
+      >
         <div className="space-y-4">
           <Field label="Payment method">
-            <Select value={payForm.method} onChange={(e) => setPayForm({ ...payForm, method: e.target.value })}>
-              {["upi", "card", "netbanking", "wallet"].map((m) => <option key={m} value={m}>{m.toUpperCase()}</option>)}
+            <Select
+              value={payForm.method}
+              onChange={(e) => {
+                setPayError(null);
+                setPayForm({ ...payForm, method: e.target.value as PaymentMethod });
+              }}
+            >
+              {(["upi", "card", "netbanking", "wallet"] as const).map((m) => (
+                <option key={m} value={m}>{m.toUpperCase()}</option>
+              ))}
             </Select>
           </Field>
           {payForm.method === "upi" && <Field label="UPI ID" required><Input value={payForm.upiId} onChange={(e) => setPayForm({ ...payForm, upiId: e.target.value })} placeholder="business@okbank" /></Field>}
@@ -452,6 +486,11 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                 {["HDFC Bank", "ICICI Bank", "State Bank of India", "Axis Bank", "Kotak Mahindra"].map((b) => <option key={b} value={b}>{b}</option>)}
               </Select>
             </Field>
+          )}
+          {payError && (
+            <p role="alert" className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-xs font-medium text-danger">
+              {payError}
+            </p>
           )}
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setPayOpen(false)}>Cancel</Button>
