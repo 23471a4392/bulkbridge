@@ -134,12 +134,14 @@ export function SiteHeader() {
           })}
         </nav>
 
-        <form onSubmit={submitSearch} className="ml-auto hidden max-w-sm flex-1 md:block">
+        <form onSubmit={submitSearch} role="search" className="ml-auto hidden max-w-sm flex-1 md:block">
           <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ivory-mute" />
+            <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ivory-mute" />
             <input
+              type="search"
               value={q}
               onChange={(e) => setQ(e.target.value)}
+              aria-label="Search products, SKUs, suppliers"
               placeholder="Search products, SKUs, suppliers…"
               className="h-10 w-full rounded-lg border border-graphite-3 bg-graphite/60 pr-3 pl-9 text-sm text-ivory placeholder:text-ivory-mute/70 focus:border-emerald focus:outline-none"
             />
@@ -152,9 +154,9 @@ export function SiteHeader() {
               <Link
                 href="/notifications"
                 className="relative rounded-lg p-2 text-ivory-dim transition hover:bg-graphite-2 hover:text-ivory"
-                aria-label="Notifications"
+                aria-label={notifCount > 0 ? `Notifications (${notifCount} unread)` : "Notifications"}
               >
-                <Bell className="h-5 w-5" />
+                <Bell aria-hidden="true" className="h-5 w-5" />
                 {notifCount > 0 && (
                   <span className="absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-gold px-1 text-[10px] font-bold text-charcoal">
                     {notifCount > 9 ? "9+" : notifCount}
@@ -165,9 +167,9 @@ export function SiteHeader() {
                 <Link
                   href="/cart"
                   className="relative rounded-lg p-2 text-ivory-dim transition hover:bg-graphite-2 hover:text-ivory"
-                  aria-label="Cart"
+                  aria-label={cartCount > 0 ? `Cart (${cartCount} items)` : "Cart"}
                 >
-                  <ShoppingCart className="h-5 w-5" />
+                  <ShoppingCart aria-hidden="true" className="h-5 w-5" />
                   {cartCount > 0 && (
                     <span className="absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-emerald px-1 text-[10px] font-bold text-charcoal">
                       {cartCount > 9 ? "9+" : cartCount}
@@ -185,6 +187,7 @@ export function SiteHeader() {
                 onClick={() => setMenuPath((v) => (v === pathname ? null : pathname))}
                 aria-expanded={menuOpen}
                 aria-haspopup="menu"
+                aria-label="Account menu"
                 className="flex items-center gap-2 rounded-lg border border-graphite-3 bg-graphite/60 py-1.5 pr-2 pl-2.5 transition hover:border-emerald/50"
               >
                 <span className="grid h-7 w-7 place-items-center rounded-md bg-emerald/20 text-xs font-bold text-emerald">
@@ -196,7 +199,7 @@ export function SiteHeader() {
                   </span>
                   <span className="block text-[10px] text-ivory-mute">{roleLabel(user.role)}</span>
                 </span>
-                <ChevronDown className="h-4 w-4 text-ivory-mute" />
+                <ChevronDown aria-hidden="true" className="h-4 w-4 text-ivory-mute" />
               </button>
 
               {menuOpen && (
@@ -227,11 +230,12 @@ export function SiteHeader() {
                       <MenuLink href="/support" icon={<Bell className="h-4 w-4" />} label="Support tickets" />
                       <button
                         type="button"
+                        role="menuitem"
                         onClick={logout}
                         disabled={loggingOut}
                         className="mt-1 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-danger transition hover:bg-danger/10 disabled:opacity-60"
                       >
-                        <LogOut className="h-4 w-4" />
+                        <LogOut aria-hidden="true" className="h-4 w-4" />
                         {loggingOut ? "Signing out…" : "Sign out"}
                       </button>
                     </div>
@@ -263,35 +267,46 @@ export function SiteHeader() {
             className="rounded-lg p-2 text-ivory-dim hover:bg-graphite-2 lg:hidden"
             aria-label="Toggle navigation"
           >
-            {mobileNav ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            {mobileNav ? <X aria-hidden="true" className="h-5 w-5" /> : <Menu aria-hidden="true" className="h-5 w-5" />}
           </button>
         </div>
       </div>
 
       {mobileNav && (
         <div className="border-t border-graphite-3 bg-charcoal px-4 py-3 lg:hidden">
-          <form onSubmit={submitSearch} className="mb-3 md:hidden">
+          <form onSubmit={submitSearch} role="search" className="mb-3 md:hidden">
             <div className="relative">
-              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ivory-mute" />
+              <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ivory-mute" />
               <input
+                type="search"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
+                aria-label="Search marketplace products"
                 placeholder="Search products…"
                 className="h-10 w-full rounded-lg border border-graphite-3 bg-graphite/60 pr-3 pl-9 text-sm text-ivory focus:border-emerald focus:outline-none"
               />
             </div>
           </form>
-          <div className="grid gap-1">
-            {NAV.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                className="rounded-lg px-3 py-2 text-sm font-medium text-ivory-dim hover:bg-graphite-2 hover:text-ivory"
-              >
-                {item.label}
-              </Link>
-            ))}
-          </div>
+          <nav aria-label="Mobile navigation" className="grid gap-1">
+            {NAV.map((item) => {
+              const active = pathname.startsWith(item.href);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "rounded-lg px-3 py-2 text-sm font-medium transition",
+                    active
+                      ? "bg-graphite-2 text-emerald"
+                      : "text-ivory-dim hover:bg-graphite-2 hover:text-ivory"
+                  )}
+                >
+                  {item.label}
+                </Link>
+              );
+            })}
+          </nav>
         </div>
       )}
     </header>
@@ -302,6 +317,7 @@ function MenuLink({ href, icon, label }: { href: string; icon: React.ReactNode; 
   return (
     <Link
       href={href}
+      role="menuitem"
       className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-ivory-dim transition hover:bg-graphite-2 hover:text-ivory"
     >
       {icon}
