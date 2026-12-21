@@ -5,6 +5,7 @@ import { users, products, orders } from "@/db/schema";
 import { ApiError, ok, paramId, parseBody, requireRole, wrap } from "@/lib/api";
 import { toPublicUser } from "@/lib/auth";
 import { logAudit, notify } from "@/lib/notify";
+import { GSTIN_BASIC_REGEX, normalizeGstin } from "@/lib/validators";
 
 const schema = z.object({
   action: z
@@ -18,8 +19,14 @@ const schema = z.object({
   phone: z.string().optional(),
   city: z.string().optional(),
   state: z.string().optional(),
-  gstin: z.string().optional(),
-  email: z.string().email().optional(),
+  gstin: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(GSTIN_BASIC_REGEX, "GSTIN must be 15 alphanumeric characters")
+    .optional()
+    .or(z.literal("")),
+  email: z.string().trim().email().toLowerCase().optional(),
 });
 
 export const PATCH = wrap(async (req, ctx) => {
@@ -75,8 +82,15 @@ export const PATCH = wrap(async (req, ctx) => {
       break;
   }
 
-  for (const field of ["name", "businessName", "phone", "city", "state", "gstin", "email"] as const) {
+  for (const field of ["name", "businessName", "phone", "city", "state", "email"] as const) {
     if (typeof body[field] === "string") patch[field] = (body[field] as string).trim() || null;
+  }
+  if (typeof body.gstin === "string") {
+    patch.gstin = body.gstin.trim() ? normalizeGstin(body.gstin) : null;
+  }
+  if (typeof body.email === "string" && body.email !== user.email) {
+    const dup = await db.select({ id: users.id }).from(users).where(eq(users.email, body.email)).limit(1);
+    if (dup.length) throw new ApiError("Another user already uses this email address.", 409);
   }
   if (body.role) {
     if (user.id === me.id && body.role !== "admin")

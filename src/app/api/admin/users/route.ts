@@ -3,22 +3,31 @@ import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { users, products, orders } from "@/db/schema";
 import { ApiError, ok, parseBody, requireRole, wrap } from "@/lib/api";
-import { toPublicUser } from "@/lib/auth";
-import { hashPassword } from "@/lib/auth";
+import { toPublicUser, hashPassword } from "@/lib/auth";
 import { notify } from "@/lib/notify";
 import { num } from "@/lib/utils";
+import { GSTIN_BASIC_REGEX, normalizeGstin } from "@/lib/validators";
+
+const VALID_ROLES = ["manufacturer", "wholesaler", "retailer", "admin"] as const;
+const VALID_VERIFICATIONS = ["pending", "verified", "rejected"] as const;
 
 const createSchema = z.object({
   name: z.string().min(2),
-  email: z.string().email(),
+  email: z.string().trim().email().toLowerCase(),
   password: z.string().min(8),
-  role: z.enum(["manufacturer", "wholesaler", "retailer", "admin"]),
-  businessName: z.string().min(2).optional(),
+  role: z.enum(VALID_ROLES),
+  businessName: z.string().min(2).optional().or(z.literal("")),
   phone: z.string().optional(),
   city: z.string().optional(),
   state: z.string().optional(),
-  gstin: z.string().optional(),
-  verificationStatus: z.enum(["pending", "verified", "rejected"]).optional(),
+  gstin: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(GSTIN_BASIC_REGEX, "GSTIN must be 15 alphanumeric characters")
+    .optional()
+    .or(z.literal("")),
+  verificationStatus: z.enum(VALID_VERIFICATIONS).optional(),
 });
 
 export const GET = wrap(async (req) => {
@@ -30,8 +39,18 @@ export const GET = wrap(async (req) => {
   const suspended = sp.get("suspended");
 
   const conditions = [];
-  if (role) conditions.push(eq(users.role, role as never));
-  if (verification) conditions.push(eq(users.verificationStatus, verification as never));
+  if (role) {
+    if (!VALID_ROLES.includes(role as (typeof VALID_ROLES)[number])) {
+      throw new ApiError("Invalid role filter.", 400);
+    }
+    conditions.push(eq(users.role, role as never));
+  }
+  if (verification) {
+    if (!VALID_VERIFICATIONS.includes(verification as (typeof VALID_VERIFICATIONS)[number])) {
+      throw new ApiError("Invalid verification status filter.", 400);
+    }
+    conditions.push(eq(users.verificationStatus, verification as never));
+  }
   if (suspended === "true") conditions.push(eq(users.suspended, true));
   if (suspended === "false") conditions.push(eq(users.suspended, false));
   if (q) {
@@ -103,15 +122,15 @@ export const POST = wrap(async (req) => {
   const created = await db
     .insert(users)
     .values({
-      name: body.name,
-      email: body.email.toLowerCase(),
+      name: body.name.trim(),
+      email: body.email,
       passwordHash: await hashPassword(body.password),
       role: body.role,
-      businessName: body.businessName ?? null,
-      phone: body.phone ?? null,
-      city: body.city ?? null,
-      state: body.state ?? null,
-      gstin: body.gstin ?? null,
+      businessName: body.businessName?.trim() || null,
+      phone: body.phone?.trim() || null,
+      city: body.city?.trim() || null,
+      state: body.state?.trim() || null,
+      gstin: body.gstin ? normalizeGstin(body.gstin) : null,
       verificationStatus: body.verificationStatus ?? (body.role === "retailer" ? "verified" : "pending"),
     })
     .returning();
