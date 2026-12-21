@@ -3,9 +3,11 @@ import { desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { quotations, products, addresses, users } from "@/db/schema";
 import { ApiError, ok, paramId, parseBody, requireUser, wrap } from "@/lib/api";
+import { toPublicUser } from "@/lib/auth";
 import { notify, parseThread, type ThreadMessage } from "@/lib/notify";
 import { createOrder } from "@/lib/orders";
 import { num, round2 } from "@/lib/utils";
+import { canTransitionQuotation, isTerminalQuotationStatus } from "@/lib/workflows";
 
 const schema = z.object({
   action: z.enum(["quote", "counter", "accept", "reject", "cancel"]),
@@ -25,8 +27,8 @@ export const GET = wrap(async (_req, ctx) => {
   const [seller] = await db.select().from(users).where(eq(users.id, q.sellerId)).limit(1);
   return ok({
     quotation: { ...q, targetPrice: q.targetPrice ? num(q.targetPrice) : null, quotedPrice: q.quotedPrice ? num(q.quotedPrice) : null, thread: parseThread(q.thread) },
-    buyer,
-    seller,
+    buyer: buyer ? toPublicUser(buyer) : null,
+    seller: seller ? toPublicUser(seller) : null,
   });
 });
 
@@ -61,7 +63,7 @@ export const PATCH = wrap(async (req, ctx) => {
   if (body.action === "quote") {
     if (!isSeller && me.role !== "admin") throw new ApiError("Only the supplier can submit a quote.", 403);
     if (!body.price) throw new ApiError("Enter your quoted unit price.", 422);
-    if (["accepted", "rejected", "cancelled"].includes(q.status))
+    if (isTerminalQuotationStatus(q.status) || (!canTransitionQuotation(q.status, "quoted") && q.status !== "quoted"))
       throw new ApiError(`This quotation is already ${q.status}.`, 409);
     push(
       `${body.message?.trim() || "Please find our best offer."} Quoted ₹${round2(body.price)} per unit for ${q.quantity} units.`,
@@ -73,14 +75,16 @@ export const PATCH = wrap(async (req, ctx) => {
   if (body.action === "counter") {
     if (!isBuyer) throw new ApiError("Only the buyer can counter a quote.", 403);
     if (!body.price) throw new ApiError("Enter your counter price.", 422);
-    if (["accepted", "rejected", "cancelled"].includes(q.status))
-      throw new ApiError(`This quotation is already ${q.status}.`, 409);
+    if (!canTransitionQuotation(q.status, "countered") && q.status !== "countered")
+      throw new ApiError(`Cannot counter a quotation in status "${q.status}".`, 409);
     push(`${body.message?.trim() || "Counter offer."} We propose ₹${round2(body.price)} per unit.`, round2(body.price));
     patch = { ...patch, targetPrice: round2(body.price).toFixed(2), status: "countered", thread: JSON.stringify(thread) };
   }
 
   if (body.action === "reject") {
     if (!isSeller && !isBuyer && me.role !== "admin") throw new ApiError("Not allowed.", 403);
+    if (!canTransitionQuotation(q.status, "rejected"))
+      throw new ApiError(`This quotation is already ${q.status}.`, 409);
     if (!body.message?.trim()) throw new ApiError("Give a reason for rejecting this quotation.", 422);
     push(`Rejected: ${body.message.trim()}`);
     patch = { ...patch, status: "rejected", thread: JSON.stringify(thread) };
@@ -88,6 +92,8 @@ export const PATCH = wrap(async (req, ctx) => {
 
   if (body.action === "cancel") {
     if (!isBuyer) throw new ApiError("Only the buyer can cancel a request.", 403);
+    if (!canTransitionQuotation(q.status, "cancelled"))
+      throw new ApiError(`This quotation is already ${q.status} and cannot be cancelled.`, 409);
     push(body.message?.trim() || "Request withdrawn by buyer.");
     patch = { ...patch, status: "cancelled", thread: JSON.stringify(thread) };
   }
@@ -95,7 +101,7 @@ export const PATCH = wrap(async (req, ctx) => {
   if (body.action === "accept") {
     if (!isBuyer) throw new ApiError("Only the buyer can accept a quotation.", 403);
     if (q.status === "accepted") throw new ApiError("This quotation has already been converted into an order.", 409);
-    if (["rejected", "cancelled"].includes(q.status))
+    if (!canTransitionQuotation(q.status, "accepted"))
       throw new ApiError(`This quotation is ${q.status} and cannot be accepted.`, 409);
     const price = q.quotedPrice ? num(q.quotedPrice) : q.targetPrice ? num(q.targetPrice) : 0;
     if (!price) throw new ApiError("The supplier has not quoted a price yet.", 409);
