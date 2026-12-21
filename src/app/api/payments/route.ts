@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { orders, payments, users } from "@/db/schema";
 import { ApiError, ok, parseBody, requireUser, wrap } from "@/lib/api";
 import { notify } from "@/lib/notify";
+import { validatePaymentPayload } from "@/lib/payment-validation";
 import { num, ref, round2 } from "@/lib/utils";
 
 const schema = z.object({
@@ -63,33 +64,14 @@ export const POST = wrap(async (req) => {
   if (["rejected", "cancelled"].includes(order.status))
     throw new ApiError("Payment cannot be taken for a cancelled or rejected order.", 400);
 
-  let detail = "";
-  if (body.method === "upi") {
-    if (!body.upiId || !/^[\w.\-]{2,64}@[A-Za-z]{2,20}$/.test(body.upiId))
-      throw new ApiError("Enter a valid UPI ID, for example name@okbank.", 422);
-    detail = `UPI ${body.upiId}`;
-  } else if (body.method === "card") {
-    const digits = (body.cardNumber ?? "").replace(/\s+/g, "");
-    if (!/^\d{15,16}$/.test(digits)) throw new ApiError("Card number must be 15–16 digits.", 422);
-    if (!body.cardName || body.cardName.trim().length < 3) throw new ApiError("Cardholder name is required.", 422);
-    if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(body.cardExpiry ?? ""))
-      throw new ApiError("Expiry must be in MM/YY format.", 422);
-    if (!/^\d{3,4}$/.test(body.cardCvv ?? "")) throw new ApiError("CVV must be 3 or 4 digits.", 422);
-    const [mm, yy] = (body.cardExpiry ?? "").split("/").map(Number);
-    const expiry = new Date(2000 + yy, mm, 0);
-    if (expiry.getTime() < Date.now()) throw new ApiError("This card has expired.", 422);
-    detail = `Card **** **** **** ${digits.slice(-4)} · ${body.cardName.trim()}`;
-  } else if (body.method === "netbanking") {
-    if (!body.bank) throw new ApiError("Select your bank to continue.", 422);
-    detail = `Net banking · ${body.bank}`;
-  } else if (body.method === "wallet") {
-    detail = "Wallet balance";
-  } else {
-    detail = "Trade credit (30 days)";
-  }
+  const amount = round2(num(order.total));
+  if (amount <= 0) throw new ApiError("Order payable total must be greater than zero.", 400);
+
+  const validation = validatePaymentPayload(body);
+  if (!validation.ok) throw new ApiError(validation.error, 422);
+  const detail = validation.detail;
 
   const mode = gatewayMode(body.mode);
-  const amount = round2(num(order.total));
   const reference = mode === "live" ? `LIVE-${ref("TXN")}` : `SIM-${ref("TXN")}`;
 
   const [payment] = await db
