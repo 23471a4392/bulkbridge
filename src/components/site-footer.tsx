@@ -76,7 +76,7 @@ export function SiteFooter() {
         <div className="mt-12 grid gap-4 border-t border-graphite-3 pt-8 sm:grid-cols-2 lg:grid-cols-4">
           {PILLARS.map((p) => (
             <div key={p.title} className="flex gap-3">
-              <p.icon className="mt-0.5 h-5 w-5 shrink-0 text-emerald" />
+              <p.icon aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-emerald" />
               <div>
                 <p className="text-sm font-semibold text-ivory">{p.title}</p>
                 <p className="mt-1 text-xs leading-relaxed text-ivory-mute">{p.text}</p>
@@ -96,8 +96,8 @@ export function SiteFooter() {
 
 function FooterCol({ title, links }: { title: string; links: Array<{ href: string; label: string }> }) {
   return (
-    <div>
-      <h4 className="font-display text-sm font-bold tracking-wider text-gold uppercase">{title}</h4>
+    <nav aria-label={`${title} links`}>
+      <h2 className="font-display text-sm font-bold tracking-wider text-gold uppercase">{title}</h2>
       <ul className="mt-4 space-y-2.5">
         {links.map((l) => (
           <li key={l.href}>
@@ -117,6 +117,6 @@ function FooterCol({ title, links }: { title: string; links: Array<{ href: strin
           </li>
         ))}
       </ul>
-    </div>
+    </nav>
   );
 }
