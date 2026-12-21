@@ -6,6 +6,17 @@ import { ApiError, ok, paramId, parseBody, requireUser, wrap } from "@/lib/api";
 import { notify, parseTimeline, pushTimeline } from "@/lib/notify";
 import { restoreStock } from "@/lib/orders";
 import { num } from "@/lib/utils";
+import { canTransitionOrder, isTerminalOrderStatus } from "@/lib/workflows";
+
+function parseShipmentEvents(raw: string | null): Array<{ at: string; label: string }> {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
 
 const SELLER_ACTIONS = ["accepted", "rejected", "processing", "shipped", "delivered", "cancelled"];
 const BUYER_ACTIONS = ["cancelled"];
@@ -96,7 +107,7 @@ export const GET = wrap(async (_req, ctx) => {
     shipments: shipmentRows.map((s) => ({
       ...s,
       weightKg: s.weightKg ? num(s.weightKg) : null,
-      events: s.events ? JSON.parse(s.events) : [],
+      events: parseShipmentEvents(s.events),
     })),
   });
 });
@@ -121,10 +132,10 @@ export const PATCH = wrap(async (req, ctx) => {
   if (isSeller && !isAdmin && !isBuyer && !SELLER_ACTIONS.includes(body.status))
     throw new ApiError("Suppliers cannot set this order status.", 403);
 
-  if (["delivered", "rejected", "cancelled"].includes(order.status) && !isAdmin)
+  if (isTerminalOrderStatus(order.status) && !isAdmin)
     throw new ApiError(`This order is already ${order.status} and can no longer be changed.`, 409);
-  if (order.status === "shipped" && body.status !== "delivered" && !isAdmin)
-    throw new ApiError("A shipped order can only move to delivered.", 409);
+  if (!canTransitionOrder(order.status, body.status, isAdmin))
+    throw new ApiError(`Cannot change order status from "${order.status}" to "${body.status}".`, 409);
 
   if (body.status === "rejected" && !body.reason?.trim())
     throw new ApiError("A rejection reason is required.", 400);

@@ -13,6 +13,17 @@ import {
 import { ApiError, ok, parseBody, requireUser, wrap } from "@/lib/api";
 import { createOrder, type AddressInput, type OrderLineInput } from "@/lib/orders";
 import { effectivePrice, num } from "@/lib/utils";
+import { parseBoundedIntParam } from "@/lib/validators";
+
+const VALID_ORDER_STATUSES = [
+  "pending",
+  "accepted",
+  "rejected",
+  "processing",
+  "shipped",
+  "delivered",
+  "cancelled",
+] as const;
 
 const checkoutSchema = z.object({
   addressId: z.coerce.number().int().positive().optional(),
@@ -44,8 +55,8 @@ export const GET = wrap(async (req) => {
   const scope = sp.get("scope") ?? (me.role === "manufacturer" ? "sell" : "buy");
   const status = sp.get("status");
   const q = sp.get("q")?.trim();
-  const page = Math.max(1, Number(sp.get("page") ?? 1));
-  const limit = Math.min(50, Math.max(1, Number(sp.get("limit") ?? 10)));
+  const page = parseBoundedIntParam(sp.get("page"), 1, 1, 1000);
+  const limit = parseBoundedIntParam(sp.get("limit"), 10, 1, 50);
 
   const conditions = [];
   if (scope === "sell") {
@@ -58,7 +69,12 @@ export const GET = wrap(async (req) => {
     throw new ApiError("Invalid order scope.", 400);
   }
   if (scope === "admin" && me.role !== "admin") throw new ApiError("Administrator access required.", 403);
-  if (status) conditions.push(eq(orders.status, status as never));
+  if (status) {
+    if (!VALID_ORDER_STATUSES.includes(status as (typeof VALID_ORDER_STATUSES)[number])) {
+      throw new ApiError("Invalid order status filter.", 400);
+    }
+    conditions.push(eq(orders.status, status as never));
+  }
   if (q) conditions.push(sql`${orders.orderNumber} ILIKE ${`%${q}%`}`);
 
   const where = conditions.length ? and(...conditions) : undefined;
@@ -237,6 +253,8 @@ export const POST = wrap(async (req) => {
         throw new ApiError(`"${row.product.name}" is not approved for sale yet. Remove it to continue.`, 400);
       if (row.seller.suspended)
         throw new ApiError(`"${row.seller.businessName}" is suspended. Remove their products to continue.`, 400);
+      if (row.product.sellerId === me.id)
+        throw new ApiError("You cannot purchase your own product.", 400);
       if (row.item.quantity < row.product.moq)
         throw new ApiError(`"${row.product.name}" requires a minimum of ${row.product.moq} ${row.product.unit}.`, 400);
       if (row.item.quantity > row.product.stock)
