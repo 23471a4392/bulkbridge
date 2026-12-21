@@ -18,6 +18,21 @@ import { ApiError, ok, parseBody, requireRole, wrap } from "@/lib/api";
 import { getCurrentUser } from "@/lib/auth";
 import { notify } from "@/lib/notify";
 import { num, round2, slugify } from "@/lib/utils";
+import {
+  isSafeHttpOrRelativeUrl,
+  parseBoundedIntParam,
+  parseFiniteNumberParam,
+  parsePositiveIntParam,
+} from "@/lib/validators";
+
+function assertSafeProductImageUrl(url: string | undefined) {
+  const trimmed = url?.trim();
+  if (!trimmed) return;
+  if (trimmed.startsWith("data:image/")) return;
+  if (!isSafeHttpOrRelativeUrl(trimmed)) {
+    throw new ApiError("Image URL must be an http(s) URL, relative path, or image data URL.", 422);
+  }
+}
 
 const tierSchema = z.object({
   minQty: z.coerce.number().int().positive(),
@@ -45,18 +60,18 @@ export const GET = wrap(async (req) => {
   const me = await getCurrentUser();
 
   const q = sp.get("q")?.trim() ?? "";
-  const categoryId = sp.get("category") ? Number(sp.get("category")) : null;
-  const sellerId = sp.get("seller") ? Number(sp.get("seller")) : null;
-  const minPrice = sp.get("minPrice") ? Number(sp.get("minPrice")) : null;
-  const maxPrice = sp.get("maxPrice") ? Number(sp.get("maxPrice")) : null;
-  const maxMoq = sp.get("maxMoq") ? Number(sp.get("maxMoq")) : null;
+  const categoryId = parsePositiveIntParam(sp.get("category"));
+  const sellerId = parsePositiveIntParam(sp.get("seller"));
+  const minPrice = parseFiniteNumberParam(sp.get("minPrice"));
+  const maxPrice = parseFiniteNumberParam(sp.get("maxPrice"));
+  const maxMoq = parsePositiveIntParam(sp.get("maxMoq"));
   const inStock = sp.get("inStock") === "true";
-  const minRating = sp.get("minRating") ? Number(sp.get("minRating")) : null;
+  const minRating = parseFiniteNumberParam(sp.get("minRating"));
   const status = sp.get("status");
   const scope = sp.get("scope") ?? "marketplace";
   const sort = sp.get("sort") ?? "newest";
-  const page = Math.max(1, Number(sp.get("page") ?? 1));
-  const limit = Math.min(48, Math.max(1, Number(sp.get("limit") ?? 12)));
+  const page = parseBoundedIntParam(sp.get("page"), 1, 1, 1000);
+  const limit = parseBoundedIntParam(sp.get("limit"), 12, 1, 48);
 
   const conditions = [];
 
@@ -172,13 +187,18 @@ export const POST = wrap(async (req) => {
     );
 
   const body = await parseBody(req, productSchema);
+  assertSafeProductImageUrl(body.imageUrl);
+  if (body.mrp && body.mrp < body.price) {
+    throw new ApiError("MRP cannot be lower than wholesale unit price.", 422);
+  }
+  const normalizedSku = body.sku.trim().toUpperCase();
 
   const dup = await db
     .select({ id: products.id })
     .from(products)
-    .where(and(eq(products.sku, body.sku), eq(products.sellerId, me.id)))
+    .where(and(eq(products.sku, normalizedSku), eq(products.sellerId, me.id)))
     .limit(1);
-  if (dup.length) throw new ApiError(`SKU ${body.sku} already exists in your catalogue.`, 409);
+  if (dup.length) throw new ApiError(`SKU ${normalizedSku} already exists in your catalogue.`, 409);
 
   const cat = await db.select().from(categories).where(eq(categories.id, body.categoryId)).limit(1);
   if (!cat.length) throw new ApiError("Selected category does not exist.", 400);
@@ -207,11 +227,22 @@ export const POST = wrap(async (req) => {
 
   const product = created[0];
   if (body.tiers?.length) {
-    await db.insert(priceTiers).values(
-      body.tiers
-        .filter((t) => t.minQty >= body.moq)
-        .map((t) => ({ productId: product.id, minQty: t.minQty, price: round2(t.price).toFixed(2) }))
+    const uniqueTiers = Array.from(
+      new Map(
+        body.tiers
+          .filter((t) => t.minQty >= body.moq)
+          .map((t) => [t.minQty, t])
+      ).values()
     );
+    if (uniqueTiers.length) {
+      await db.insert(priceTiers).values(
+        uniqueTiers.map((t) => ({
+          productId: product.id,
+          minQty: t.minQty,
+          price: round2(t.price).toFixed(2),
+        }))
+      );
+    }
   }
 
   const admins = await db.select({ id: users.id }).from(users).where(eq(users.role, "admin"));
@@ -231,12 +262,18 @@ export const POST = wrap(async (req) => {
 
 export const PUT = wrap(async (req) => {
   const me = await requireRole("manufacturer", "admin");
-  const body = await parseBody(req, productSchema.partial().extend({ id: z.coerce.number().int() }));
+  const body = await parseBody(req, productSchema.partial().extend({ id: z.coerce.number().int().positive() }));
+  assertSafeProductImageUrl(body.imageUrl);
   const existing = await db.select().from(products).where(eq(products.id, body.id)).limit(1);
   const product = existing[0];
   if (!product) throw new ApiError("Product not found.", 404);
   if (me.role === "manufacturer" && product.sellerId !== me.id)
     throw new ApiError("You can only edit your own products.", 403);
+
+  const effectiveWholesale = body.price ?? num(product.price);
+  if (body.mrp && body.mrp < effectiveWholesale) {
+    throw new ApiError("MRP cannot be lower than wholesale unit price.", 422);
+  }
 
   const patch: Record<string, unknown> = { updatedAt: new Date() };
   if (body.name !== undefined) patch.name = body.name.trim();
@@ -256,10 +293,18 @@ export const PUT = wrap(async (req) => {
   const updated = await db.update(products).set(patch).where(eq(products.id, product.id)).returning();
 
   if (body.tiers) {
+    const minMoq = body.moq ?? product.moq;
+    const uniqueTiers = Array.from(
+      new Map(
+        body.tiers
+          .filter((t) => t.minQty >= minMoq)
+          .map((t) => [t.minQty, t])
+      ).values()
+    );
     await db.delete(priceTiers).where(eq(priceTiers.productId, product.id));
-    if (body.tiers.length) {
+    if (uniqueTiers.length) {
       await db.insert(priceTiers).values(
-        body.tiers.map((t) => ({
+        uniqueTiers.map((t) => ({
           productId: product.id,
           minQty: t.minQty,
           price: round2(t.price).toFixed(2),
@@ -273,7 +318,7 @@ export const PUT = wrap(async (req) => {
 
 export const DELETE = wrap(async (req) => {
   const me = await requireRole("manufacturer", "admin");
-  const id = Number(req.nextUrl.searchParams.get("id"));
+  const id = parsePositiveIntParam(req.nextUrl.searchParams.get("id"));
   if (!id) throw new ApiError("Product id is required.", 400);
   const existing = await db.select().from(products).where(eq(products.id, id)).limit(1);
   if (!existing.length) throw new ApiError("Product not found.", 404);
