@@ -5,24 +5,37 @@ import { tickets, users } from "@/db/schema";
 import { ApiError, ok, parseBody, requireUser, wrap } from "@/lib/api";
 import { notify, parseThread } from "@/lib/notify";
 
+const TICKET_STATUSES = ["open", "in_progress", "resolved", "closed"] as const;
+
 const createSchema = z.object({
-  subject: z.string().min(5, "Subject must be at least 5 characters").max(140),
+  subject: z.string().trim().min(5, "Subject must be at least 5 characters").max(140),
   category: z.enum(["order", "payment", "shipping", "billing", "product", "account", "general"]),
   priority: z.enum(["low", "medium", "high"]),
-  message: z.string().min(15, "Describe the issue in at least 15 characters").max(3000),
+  message: z.string().trim().min(15, "Describe the issue in at least 15 characters").max(3000),
 });
 
 const replySchema = z.object({
   id: z.coerce.number().int().positive(),
-  text: z.string().min(2, "Message cannot be empty").max(3000),
-  status: z.enum(["open", "in_progress", "resolved", "closed"]).optional(),
+  text: z.string().trim().min(2, "Message cannot be empty").max(3000),
+  status: z.enum(TICKET_STATUSES).optional(),
 });
 
 export const GET = wrap(async (req) => {
   const me = await requireUser();
   const scope = req.nextUrl.searchParams.get("scope") ?? "mine";
+  if (scope !== "mine" && scope !== "all") {
+    throw new ApiError("Invalid ticket scope.", 400);
+  }
+
+  const rawStatus = req.nextUrl.searchParams.get("status")?.trim();
   const conditions = [];
   if (me.role !== "admin" || scope === "mine") conditions.push(eq(tickets.userId, me.id));
+  if (rawStatus && rawStatus !== "all") {
+    if (!TICKET_STATUSES.includes(rawStatus as (typeof TICKET_STATUSES)[number])) {
+      throw new ApiError("Invalid ticket status filter.", 400);
+    }
+    conditions.push(eq(tickets.status, rawStatus as (typeof TICKET_STATUSES)[number]));
+  }
 
   const rows = await db
     .select({ ticket: tickets, owner: users })
@@ -45,7 +58,7 @@ export const GET = wrap(async (req) => {
 export const POST = wrap(async (req) => {
   const me = await requireUser();
   const body = await parseBody(req, createSchema);
-  const seq = await db.select({ n: sql<number>`count(*)::int` }).from(tickets);
+  const seq = await db.select({ n: sql<number>`coalesce(max(${tickets.id}), 0)::int` }).from(tickets);
   const number = `SUP-${1000 + Number(seq[0]?.n ?? 0) + 1}`;
 
   const created = await db
@@ -88,6 +101,14 @@ export const PATCH = wrap(async (req) => {
   if (ticket.userId !== me.id && me.role !== "admin")
     throw new ApiError("You cannot update this ticket.", 403);
   if (ticket.status === "closed") throw new ApiError("This ticket is closed.", 400);
+  if (
+    body.status &&
+    body.status !== ticket.status &&
+    me.role !== "admin" &&
+    body.status !== "closed"
+  ) {
+    throw new ApiError("Only support admins can change ticket workflow status.", 403);
+  }
 
   const thread = parseThread(ticket.thread);
   thread.push({ from: me.businessName ?? me.name, role: me.role, text: body.text, at: new Date().toISOString() });
