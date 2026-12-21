@@ -3,8 +3,10 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { cartItems, products, users, priceTiers } from "@/db/schema";
 import { ApiError, ok, parseBody, requireRole, wrap } from "@/lib/api";
-import { effectivePrice, num, round2, shippingCostFor } from "@/lib/utils";
+import { groupCartLinesBySeller } from "@/lib/cart-grouping";
+import { effectivePrice, num, round2 } from "@/lib/utils";
 import { getCurrentUser } from "@/lib/auth";
+import { parsePositiveIntParam } from "@/lib/validators";
 
 type CartLine = {
   id: number;
@@ -81,40 +83,7 @@ async function buildCart(userId: number) {
     };
   });
 
-  const groups = new Map<number, { sellerId: number; sellerName: string; lines: CartLine[]; subtotal: number; gst: number; shipping: number; total: number; blocked: boolean }>();
-  for (const line of lines) {
-    const g =
-      groups.get(line.seller.id) ??
-      {
-        sellerId: line.seller.id,
-        sellerName: line.seller.businessName ?? line.seller.name,
-        lines: [],
-        subtotal: 0,
-        gst: 0,
-        shipping: 0,
-        total: 0,
-        blocked: false,
-      };
-    g.lines.push(line);
-    g.subtotal = round2(g.subtotal + line.taxable);
-    g.gst = round2(g.gst + line.gst);
-    if (line.issues.length) g.blocked = true;
-    groups.set(line.seller.id, g);
-  }
-  const sellerGroups = Array.from(groups.values()).map((g) => {
-    const units = g.lines.reduce((s, l) => s + l.quantity, 0);
-    g.shipping = shippingCostFor(g.subtotal, units);
-    g.total = round2(g.subtotal + g.gst + g.shipping);
-    return g;
-  });
-
-  const totals = {
-    subtotal: round2(sellerGroups.reduce((s, g) => s + g.subtotal, 0)),
-    gst: round2(sellerGroups.reduce((s, g) => s + g.gst, 0)),
-    shipping: round2(sellerGroups.reduce((s, g) => s + g.shipping, 0)),
-    total: round2(sellerGroups.reduce((s, g) => s + g.total, 0)),
-    units: lines.reduce((s, l) => s + l.quantity, 0),
-  };
+  const { sellerGroups, totals } = groupCartLinesBySeller(lines);
 
   return { lines, sellerGroups, totals, count: lines.length };
 }
@@ -199,7 +168,7 @@ export const PATCH = wrap(async (req) => {
 
 export const DELETE = wrap(async (req) => {
   const me = await requireRole("retailer", "wholesaler");
-  const itemId = Number(req.nextUrl.searchParams.get("itemId"));
+  const itemId = parsePositiveIntParam(req.nextUrl.searchParams.get("itemId"));
   const all = req.nextUrl.searchParams.get("all") === "true";
   if (all) {
     await db.delete(cartItems).where(eq(cartItems.userId, me.id));
