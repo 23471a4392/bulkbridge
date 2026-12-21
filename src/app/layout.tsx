@@ -2,15 +2,9 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import "./globals.css";
 import { Providers } from "@/components/providers";
+import { buildSiteMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = {
-  title: {
-    default: "BULKBRIDGE — B2B Wholesale Marketplace",
-    template: "%s | BULKBRIDGE",
-  },
-  description:
-    "BULKBRIDGE connects verified manufacturers, wholesalers and retailers with wholesale pricing, bulk quotations, GST invoicing and order tracking.",
-};
+export const metadata: Metadata = buildSiteMetadata();
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
