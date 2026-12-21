@@ -23,7 +23,7 @@ export const GET = wrap(async (_req, ctx) => {
   const me = await getCurrentUser();
   const isOwner = me?.id === row.product.sellerId;
   const isAdmin = me?.role === "admin";
-  if (row.product.status !== "approved" && !isOwner && !isAdmin)
+  if ((row.product.status !== "approved" || row.seller?.suspended) && !isOwner && !isAdmin)
     throw new ApiError("This product is not available in the marketplace.", 404);
 
   const tiers = await db
@@ -87,14 +87,28 @@ export const GET = wrap(async (_req, ctx) => {
       ...r.review,
       author: r.author ? { name: r.author.name, businessName: r.author.businessName } : null,
     })),
-    related: related.map((p) => ({ ...p, price: num(p.price), ratingAvg: num(p.ratingAvg) })),
+    related: related.map((p) => ({
+      ...p,
+      price: num(p.price),
+      mrp: p.mrp ? num(p.mrp) : null,
+      gstRate: num(p.gstRate),
+      ratingAvg: num(p.ratingAvg),
+    })),
   });
 });
 
-const moderateSchema = z.object({
-  status: z.enum(["approved", "rejected", "pending", "archived"]),
-  moderationNote: z.string().max(500).optional(),
-});
+const moderateSchema = z
+  .object({
+    status: z.enum(["approved", "rejected", "pending", "archived"]),
+    moderationNote: z.string().trim().max(500).optional(),
+  })
+  .refine(
+    (d) => d.status !== "rejected" || (Boolean(d.moderationNote) && d.moderationNote!.length >= 5),
+    {
+      message: "Rejection requires a moderation note of at least 5 characters",
+      path: ["moderationNote"],
+    }
+  );
 
 export const PATCH = wrap(async (req, ctx) => {
   const id = await paramId(ctx);
@@ -107,7 +121,7 @@ export const PATCH = wrap(async (req, ctx) => {
 
   const updated = await db
     .update(products)
-    .set({ status: body.status, moderationNote: body.moderationNote ?? null, updatedAt: new Date() })
+    .set({ status: body.status, moderationNote: body.moderationNote || null, updatedAt: new Date() })
     .where(eq(products.id, id))
     .returning();
 
