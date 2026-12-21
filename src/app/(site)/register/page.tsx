@@ -9,7 +9,7 @@ import { useToast } from "@/components/providers";
 import { setSessionUser } from "@/lib/session-store";
 import type { PublicUser } from "@/lib/auth";
 import { Button, Card, Field, Input, Textarea } from "@/components/ui";
-import { homeForRole } from "../login/page";
+import { homeForRole } from "@/lib/safe-redirect";
 
 const ROLES = [
   {
