@@ -96,6 +96,15 @@ export function DashboardShell({
     if (!loading && !user) router.replace(`/login?next=${encodeURIComponent(pathname)}`);
   }, [loading, user, router, pathname]);
 
+  useEffect(() => {
+    if (!open) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open]);
+
   if (loading || !user) return <Loading label="Verifying your session…" />;
 
   const items = navForRole(user.role);
@@ -115,15 +124,21 @@ export function DashboardShell({
           </Badge>
         </div>
       </div>
-      <nav className="flex-1 space-y-0.5 overflow-y-auto p-2">
+      <nav aria-label="Dashboard navigation" className="flex-1 space-y-0.5 overflow-y-auto p-2">
         {items.map((item) => {
           const active =
-            (item.section && pathname.startsWith(item.href)) ||
-            (!item.section && pathname === item.href);
+            section && item.section
+              ? item.section === section
+              : item.href === "/dashboard" || item.href === "/admin"
+                ? pathname === item.href
+                : item.section
+                  ? pathname.startsWith(item.href)
+                  : pathname === item.href;
           return (
             <Link
               key={item.label}
               href={item.href}
+              aria-current={active ? "page" : undefined}
               onClick={() => setOpen(false)}
               className={cn(
                 "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition",
@@ -143,7 +158,7 @@ export function DashboardShell({
           href="/"
           className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-ivory-dim transition hover:bg-graphite-2 hover:text-ivory"
         >
-          <Package className="h-4 w-4" /> Back to marketplace
+          <Package aria-hidden="true" className="h-4 w-4" /> Back to marketplace
         </Link>
         <Button
           variant="ghost"
@@ -154,7 +169,7 @@ export function DashboardShell({
             router.refresh();
           }}
         >
-          <LogOut className="h-4 w-4" /> Sign out
+          <LogOut aria-hidden="true" className="h-4 w-4" /> Sign out
         </Button>
       </div>
     </div>
@@ -167,7 +182,7 @@ export function DashboardShell({
       </aside>
 
       {open && (
-        <div className="fixed inset-0 z-50 lg:hidden">
+        <div role="dialog" aria-modal="true" aria-label="Dashboard navigation drawer" className="fixed inset-0 z-50 lg:hidden">
           <div className="absolute inset-0 bg-black/70" onClick={() => setOpen(false)} />
           <aside className="absolute top-0 left-0 h-full w-72 border-r border-graphite-3 bg-graphite">
             {sidebar}
@@ -180,10 +195,11 @@ export function DashboardShell({
           <button
             type="button"
             onClick={() => setOpen(true)}
+            aria-expanded={open}
             className="rounded-lg border border-graphite-3 p-2 text-ivory-dim lg:hidden"
             aria-label="Open menu"
           >
-            <LayoutDashboard className="h-4 w-4" />
+            <LayoutDashboard aria-hidden="true" className="h-4 w-4" />
           </button>
           <div className="min-w-0 flex-1">
             <h1 className="truncate font-display text-lg font-bold text-ivory">{title}</h1>
