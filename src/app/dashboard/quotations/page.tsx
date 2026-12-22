@@ -88,24 +88,30 @@ export default function QuotationsPage() {
   const items = fetchKey && quoteState?.key === fetchKey ? quoteState.items : [];
   const loading = Boolean(fetchKey) && quoteState?.key !== fetchKey;
 
-  async function run(nextAction: "quote" | "counter" | "reject" | "accept" | "cancel") {
-    if (!active) return;
-    if ((nextAction === "quote" || nextAction === "counter") && !(Number(form.price) > 0)) {
-      toast.error("Price required", "Enter a unit price greater than zero.");
+  async function run(
+    nextAction: "quote" | "counter" | "reject" | "accept" | "cancel",
+    targetQuote?: Quotation
+  ) {
+    const target = targetQuote ?? active;
+    if (!target) return;
+    const priceNum = Number(form.price);
+    if ((nextAction === "quote" || nextAction === "counter") && (!Number.isFinite(priceNum) || priceNum <= 0)) {
+      toast.error("Price required", "Enter a valid unit price greater than zero.");
       return;
     }
-    if (nextAction === "reject" && form.message.trim().length < 3) {
+    const cleanMessage = form.message.trim();
+    if (nextAction === "reject" && cleanMessage.length < 3) {
       toast.error("Reason required", "Explain why you are rejecting this quotation.");
       return;
     }
     setBusy(true);
     try {
-      const res = await api<{ quotation: Quotation; order?: { id: number; orderNumber: string; total: number } }>(`/api/quotations/${active.id}`, {
+      const res = await api<{ quotation: Quotation; order?: { id: number; orderNumber: string; total: number } }>(`/api/quotations/${target.id}`, {
         method: "PATCH",
         body: {
           action: nextAction,
-          price: form.price ? Number(form.price) : undefined,
-          message: form.message || undefined,
+          price: form.price.trim() && Number.isFinite(priceNum) && priceNum > 0 ? priceNum : undefined,
+          message: cleanMessage || undefined,
         },
       });
       if (res.order) {
@@ -133,17 +139,22 @@ export default function QuotationsPage() {
       title="Quotation desk"
       subtitle={isSeller ? "Respond to RFQs, negotiate and convert into orders" : "Track your RFQs, counter offers and accepted quotes"}
       actions={
-        <Select value={filter} onChange={(e) => setFilter(e.target.value)} className="h-9 w-44 text-xs">
+        <Select
+          aria-label="Filter quotations by status"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          className="h-9 w-44 text-xs"
+        >
           <option value="">All statuses</option>
           {["requested", "quoted", "countered", "accepted", "rejected", "cancelled"].map((s) => <option key={s} value={s}>{s.replace(/^\w/, (c) => c.toUpperCase())}</option>)}
         </Select>
       }
     >
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Total quotations" value={items.length} icon={<Handshake className="h-5 w-5" />} />
-        <Stat label="Open negotiations" value={open} icon={<MessageSquare className="h-5 w-5" />} tone="gold" />
-        <Stat label={isSeller ? "Converted" : "Accepted"} value={won} icon={<Send className="h-5 w-5" />} />
-        <Stat label="Quoted pipeline" value={money(pipeline)} delta="Qty × quoted price" icon={<Handshake className="h-5 w-5" />} tone="neutral" />
+        <Stat label="Total quotations" value={items.length} icon={<Handshake className="h-5 w-5" aria-hidden="true" />} />
+        <Stat label="Open negotiations" value={open} icon={<MessageSquare className="h-5 w-5" aria-hidden="true" />} tone="gold" />
+        <Stat label={isSeller ? "Converted" : "Accepted"} value={won} icon={<Send className="h-5 w-5" aria-hidden="true" />} />
+        <Stat label="Quoted pipeline" value={money(pipeline)} delta="Qty × quoted price" icon={<Handshake className="h-5 w-5" aria-hidden="true" />} tone="neutral" />
       </div>
 
       {loading ? (
@@ -151,10 +162,16 @@ export default function QuotationsPage() {
       ) : items.length === 0 ? (
         <div className="mt-6">
           <EmptyState
-            icon={<Handshake className="h-8 w-8" />}
+            icon={<Handshake className="h-8 w-8" aria-hidden="true" />}
             title="No quotations yet"
             message={isSeller ? "Buyer RFQs will appear here as soon as they are raised against your catalogue." : "Raise an RFQ from any product page to start negotiating bulk pricing."}
-            action={!isSeller ? <Link href="/quotations"><Button>Request a quotation</Button></Link> : undefined}
+            action={
+              filter ? (
+                <Button size="sm" variant="outline" onClick={() => setFilter("")}>Show all quotations</Button>
+              ) : !isSeller ? (
+                <Link href="/quotations"><Button>Request a quotation</Button></Link>
+              ) : undefined
+            }
           />
         </div>
       ) : (
@@ -206,18 +223,36 @@ export default function QuotationsPage() {
                     <Button size="sm" variant="secondary" onClick={() => { setActive(q); setAction("counter"); setForm({ price: String(q.targetPrice ?? Math.round((q.quotedPrice ?? 0) * 0.95)), message: "" }); }}>
                       Counter offer
                     </Button>
-                    <Button size="sm" variant="gold" disabled={!q.quotedPrice || !q.productId} onClick={() => { setActive(q); setAction(null); run("accept"); }}>
+                    <Button
+                      size="sm"
+                      variant="gold"
+                      disabled={busy || !q.quotedPrice || !q.productId}
+                      onClick={() => {
+                        setAction(null);
+                        run("accept", q);
+                      }}
+                    >
                       Accept & create order
                     </Button>
                   </>
                 )}
                 {!["accepted", "rejected", "cancelled"].includes(q.status) && (
-                  <Button size="sm" variant="ghost" className="text-danger" onClick={() => { setActive(q); setAction("reject"); setForm({ price: "", message: "" }); }} icon={<XCircle className="h-3.5 w-3.5" />}>
+                  <Button size="sm" variant="ghost" className="text-danger" onClick={() => { setActive(q); setAction("reject"); setForm({ price: "", message: "" }); }} icon={<XCircle className="h-3.5 w-3.5" aria-hidden="true" />}>
                     Reject
                   </Button>
                 )}
                 {!isSeller && q.status === "requested" && (
-                  <Button size="sm" variant="ghost" onClick={() => { setActive(q); run("cancel"); }}>Withdraw</Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => {
+                      setAction(null);
+                      run("cancel", q);
+                    }}
+                  >
+                    Withdraw
+                  </Button>
                 )}
                 {!isSeller && q.status === "quoted" && !q.productId && (
                   <Badge tone="warn" className="ml-auto self-center">Custom RFQ — accept manually via cart</Badge>
