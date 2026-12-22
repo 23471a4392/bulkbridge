@@ -18,12 +18,8 @@ import { ApiError, ok, parseBody, requireRole, wrap } from "@/lib/api";
 import { getCurrentUser } from "@/lib/auth";
 import { notify } from "@/lib/notify";
 import { num, round2, slugify } from "@/lib/utils";
-import {
-  isSafeHttpOrRelativeUrl,
-  parseBoundedIntParam,
-  parseFiniteNumberParam,
-  parsePositiveIntParam,
-} from "@/lib/validators";
+import { parseProductListQuery } from "@/lib/product-filters";
+import { isSafeHttpOrRelativeUrl, parsePositiveIntParam } from "@/lib/validators";
 
 function assertSafeProductImageUrl(url: string | undefined) {
   const trimmed = url?.trim();
@@ -59,19 +55,21 @@ export const GET = wrap(async (req) => {
   const sp = req.nextUrl.searchParams;
   const me = await getCurrentUser();
 
-  const q = sp.get("q")?.trim() ?? "";
-  const categoryId = parsePositiveIntParam(sp.get("category"));
-  const sellerId = parsePositiveIntParam(sp.get("seller"));
-  const minPrice = parseFiniteNumberParam(sp.get("minPrice"));
-  const maxPrice = parseFiniteNumberParam(sp.get("maxPrice"));
-  const maxMoq = parsePositiveIntParam(sp.get("maxMoq"));
-  const inStock = sp.get("inStock") === "true";
-  const minRating = parseFiniteNumberParam(sp.get("minRating"));
-  const status = sp.get("status");
-  const scope = sp.get("scope") ?? "marketplace";
-  const sort = sp.get("sort") ?? "newest";
-  const page = parseBoundedIntParam(sp.get("page"), 1, 1, 1000);
-  const limit = parseBoundedIntParam(sp.get("limit"), 12, 1, 48);
+  const {
+    q,
+    categoryId,
+    sellerId,
+    minPrice,
+    maxPrice,
+    maxMoq,
+    inStock,
+    minRating,
+    status,
+    scope,
+    sort,
+    page,
+    limit,
+  } = parseProductListQuery(sp);
 
   const conditions = [];
 
@@ -80,10 +78,10 @@ export const GET = wrap(async (req) => {
     if (me.role !== "manufacturer" && me.role !== "admin")
       throw new ApiError("Only manufacturers can list their own catalogue.", 403);
     if (me.role === "manufacturer") conditions.push(eq(products.sellerId, me.id));
-    if (status) conditions.push(eq(products.status, status as never));
+    if (status) conditions.push(eq(products.status, status));
   } else if (scope === "admin") {
     if (!me || me.role !== "admin") throw new ApiError("Administrator access required.", 403);
-    if (status) conditions.push(eq(products.status, status as never));
+    if (status) conditions.push(eq(products.status, status));
   } else {
     conditions.push(eq(products.status, "approved"));
     conditions.push(eq(users.suspended, false));
