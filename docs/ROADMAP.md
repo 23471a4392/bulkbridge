@@ -133,3 +133,9 @@ This roadmap tracks genuine, independently implementable improvements across cod
 106. **T106** — Add `.editorconfig` and `.prettierrc` / formatting conventions for consistent cross-OS line endings.
 107. **T107** — Add PR template `.github/pull_request_template.md` and issue templates under `.github/ISSUE_TEMPLATE/`.
 108. **T108** — Final verification pass: run full `npm run typecheck`, `npm run lint`, `npm test`, and `npm run build` check.
+
+---
+
+## Delivery Status
+- **Tracks A–E (T001–T096) & Docs/DX (T098–T108):** Delivered across merged Pull Requests `#1`–`#109`, covering React hook compliance, 29 Node & in-memory `PGlite` unit/integration suites (`tests/*.test.ts`), security headers & upload/sanitization helpers, API route hardening, GST invoicing & CSV exports, accessibility upgrades, `.editorconfig`/`.prettierrc`, and GitHub PR/issue templates.
+- **Deferred Item (`T097`):** Pushing `.github/workflows/ci.yml` requires the `workflow` OAuth scope on the GitHub token (`repo` scope intentionally preserved without modifying workflow permissions).

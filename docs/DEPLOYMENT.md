@@ -7,7 +7,8 @@ Configure environment variables from `.env.example` before starting the server:
 | Variable | Required | Purpose & Defaults |
 |---|---|---|
 | `DATABASE_URL` | Yes (unless `USE_PGLITE=true`) | PostgreSQL connection string passed to `pg.Pool` in `src/db/index.ts` |
-| `USE_PGLITE` | Optional (`false`) | Set to `"true"` to run embedded `PGlite` persisting to `./.pgdata` without external PostgreSQL |
+| `USE_PGLITE` | Optional (`false`) | Set to `"true"` to run embedded `PGlite` without external PostgreSQL |
+| `PGLITE_DATA_DIR` | Optional (`./.pgdata`) | Filesystem path (or `memory://`) resolved via `src/lib/db-config.ts` when `USE_PGLITE=true` |
 | `JWT_SECRET` | Yes in production | Long random secret used to sign HS256 HTTP-only session cookies |
 | `NEXT_PUBLIC_SITE_URL` | Optional (`http://localhost:3000`) | Canonical public URL for metadataBase, OpenGraph, and SEO links (`src/lib/seo.ts`) |
 | `PLATFORM_COMMISSION_RATE` | Optional (`2.5`) | Commission percentage clamped to `0–50%` for admin revenue analytics |
