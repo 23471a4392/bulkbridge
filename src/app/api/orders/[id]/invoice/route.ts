@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { orders, orderItems, users } from "@/db/schema";
 import { ApiError, paramId, requireUser, wrap } from "@/lib/api";
+import { amountInWordsInr, computeGstTaxSplit, isInterstateSupply } from "@/lib/gst-invoice";
 import { escapeHtml, safeDownloadFilename } from "@/lib/sanitize";
 import { formatDate, num, round2 } from "@/lib/utils";
 
@@ -32,7 +33,14 @@ export const GET = wrap(async (req, ctx) => {
   const discount = num(order.discount);
   const total = num(order.total);
 
-  const amountInWords = `${Math.round(total)} rupees only`;
+  const interstate = isInterstateSupply({
+    sellerGstin: s?.gstin,
+    buyerGstin: b?.gstin,
+    sellerState: s?.state,
+    buyerState: order.shipState ?? b?.state,
+  });
+  const taxSplit = computeGstTaxSplit(gst, interstate);
+  const amountInWords = amountInWordsInr(total);
 
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8" />
@@ -129,7 +137,12 @@ export const GET = wrap(async (req, ctx) => {
 
     <div class="totals">
       <div><span>Taxable value</span><span>INR ${subtotal.toFixed(2)}</span></div>
-      <div><span>CGST + SGST</span><span>INR ${gst.toFixed(2)}</span></div>
+      ${
+        taxSplit.mode === "IGST"
+          ? `<div><span>IGST (Interstate)</span><span>INR ${taxSplit.igst.toFixed(2)}</span></div>`
+          : `<div><span>CGST</span><span>INR ${taxSplit.cgst.toFixed(2)}</span></div>
+      <div><span>SGST</span><span>INR ${taxSplit.sgst.toFixed(2)}</span></div>`
+      }
       <div><span>Freight &amp; handling</span><span>INR ${shipping.toFixed(2)}</span></div>
       ${discount ? `<div><span>Discount</span><span>- INR ${discount.toFixed(2)}</span></div>` : ""}
       <div class="grand"><span>Grand total</span><span>INR ${total.toFixed(2)}</span></div>
@@ -156,6 +169,7 @@ export const GET = wrap(async (req, ctx) => {
     status: 200,
     headers: {
       "Content-Type": "text/html; charset=utf-8",
+      "X-Content-Type-Options": "nosniff",
       "Cache-Control": "no-store",
       ...(download
         ? {
