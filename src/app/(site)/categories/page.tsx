@@ -31,16 +31,26 @@ export default function CategoriesPage() {
       {loading && <Loading label="Loading categories…" />}
       {error && <EmptyState title="Could not load categories" message={error} />}
 
-      {!loading && !error && (
+      {!loading && !error && items.length === 0 && (
+        <div className="mt-8">
+          <EmptyState
+            icon={<Package aria-hidden="true" className="h-8 w-8" />}
+            title="No categories published yet"
+            message="Check back soon or browse all live marketplace listings."
+          />
+        </div>
+      )}
+
+      {!loading && !error && items.length > 0 && (
         <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {items.map((c) => (
             <Card key={c.id} hover className="flex flex-col p-5">
               <div className="flex items-start justify-between gap-3">
                 <span className="grid h-11 w-11 place-items-center rounded-xl bg-emerald/12 text-emerald">
-                  <Package className="h-5 w-5" />
+                  <Package aria-hidden="true" className="h-5 w-5" />
                 </span>
                 <span className="rounded-full border border-graphite-3 px-2.5 py-1 text-[11px] font-semibold text-gold">
-                  {c.productCount} products
+                  {c.productCount} {c.productCount === 1 ? "product" : "products"}
                 </span>
               </div>
               <h2 className="mt-4 font-display text-lg font-bold text-ivory">{c.name}</h2>
@@ -49,7 +59,7 @@ export default function CategoriesPage() {
                 href={`/products?category=${c.id}`}
                 className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-emerald hover:underline"
               >
-                Browse category <ArrowRight className="h-4 w-4" />
+                Browse category <ArrowRight aria-hidden="true" className="h-4 w-4" />
               </Link>
             </Card>
           ))}

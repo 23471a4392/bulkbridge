@@ -62,7 +62,7 @@ export default function OrdersPage() {
     setLoading(true);
     try {
       const res = await api<{ items: Order[]; pages: number; total: number }>("/api/orders", {
-        params: { scope: "buy", status, q, page, limit: 10 },
+        params: { scope: "buy", status, q: q.trim(), page, limit: 10 },
       });
       setOrders(res.items);
       setPages(res.pages);
@@ -123,8 +123,18 @@ export default function OrdersPage() {
       </div>
 
       <Card className="mt-6 grid gap-3 p-4 sm:grid-cols-[1fr_12rem]">
-        <Input value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} placeholder="Search by order number" />
-        <Select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
+        <Input
+          type="search"
+          aria-label="Search orders by order number"
+          value={q}
+          onChange={(e) => { setQ(e.target.value); setPage(1); }}
+          placeholder="Search by order number"
+        />
+        <Select
+          aria-label="Filter orders by status"
+          value={status}
+          onChange={(e) => { setStatus(e.target.value); setPage(1); }}
+        >
           {STATUSES.map((s) => <option key={s} value={s}>{s ? s.replace(/^\w/, (c) => c.toUpperCase()) : "All statuses"}</option>)}
         </Select>
       </Card>
@@ -134,10 +144,18 @@ export default function OrdersPage() {
       ) : orders.length === 0 ? (
         <div className="mt-6">
           <EmptyState
-            icon={<Package className="h-8 w-8" />}
+            icon={<Package aria-hidden="true" className="h-8 w-8" />}
             title="No orders found"
             message={status || q ? "Try clearing the filters." : "Once you check out, your orders and tracking appear here."}
-            action={<Link href="/products" className="inline-flex h-10 items-center rounded-lg bg-emerald px-5 font-display text-sm font-bold text-charcoal">Browse products</Link>}
+            action={
+              status || q ? (
+                <Button variant="outline" onClick={() => { setQ(""); setStatus(""); setPage(1); }}>
+                  Reset filters
+                </Button>
+              ) : (
+                <Link href="/products" className="inline-flex h-10 items-center rounded-lg bg-emerald px-5 font-display text-sm font-bold text-charcoal">Browse products</Link>
+              )
+            }
           />
         </div>
       ) : (
@@ -174,10 +192,21 @@ export default function OrdersPage() {
                 </div>
 
                 <div className="flex flex-wrap gap-2">
-                  <Button size="sm" variant="outline" onClick={() => window.open(`/api/orders/${o.id}/invoice`, "_blank")} icon={<FileDown className="h-4 w-4" />}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => window.open(`/api/orders/${o.id}/invoice`, "_blank", "noopener,noreferrer")}
+                    icon={<FileDown aria-hidden="true" className="h-4 w-4" />}
+                  >
                     Invoice
                   </Button>
-                  <Button size="sm" variant="secondary" loading={busy === o.id} onClick={() => reorder(o)} icon={<RefreshCw className="h-4 w-4" />}>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={busy === o.id}
+                    onClick={() => reorder(o)}
+                    icon={<RefreshCw aria-hidden="true" className="h-4 w-4" />}
+                  >
                     Reorder
                   </Button>
                   <Link href={`/orders/${o.id}`} className="inline-flex h-8 items-center rounded-lg bg-emerald px-3 text-xs font-bold text-charcoal hover:bg-emerald-dark hover:text-ivory">
