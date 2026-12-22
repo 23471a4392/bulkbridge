@@ -9,6 +9,7 @@ import { useSession } from "@/lib/session-store";
 import { DashboardShell } from "@/components/dashboard-shell";
 import { Button, Card, EmptyState, Loading, Select, Stat, StatusBadge, Table, TD, TH, THead, TR } from "@/components/ui";
 import { formatDate, money } from "@/lib/utils";
+import { toCsvString } from "@/lib/csv-export";
 
 type Order = {
   id: number;
@@ -54,10 +55,41 @@ export default function InvoicesPage() {
   const loading = Boolean(fetchKey) && invoiceState?.key !== fetchKey;
 
   function download(order: Order) {
-    window.open(`/api/orders/${order.id}/invoice`, "_blank");
+    window.open(`/api/orders/${order.id}/invoice`, "_blank", "noopener,noreferrer");
   }
   function preview(order: Order) {
-    window.open(`/api/orders/${order.id}/invoice?download=false`, "_blank");
+    window.open(`/api/orders/${order.id}/invoice?download=false`, "_blank", "noopener,noreferrer");
+  }
+  function exportCsv() {
+    if (orders.length === 0) return;
+    const counterpartyHeader = isSeller ? "Buyer" : "Supplier";
+    const rows = orders.map((o) => {
+      const counterparty = (isSeller ? o.buyer : o.seller)?.businessName ?? (isSeller ? o.buyer : o.seller)?.name ?? "";
+      return [
+        o.orderNumber,
+        counterparty,
+        o.createdAt,
+        o.status,
+        o.paymentStatus,
+        o.subtotal.toFixed(2),
+        o.gstAmount.toFixed(2),
+        o.total.toFixed(2),
+      ];
+    });
+    const csv = toCsvString(
+      ["Invoice / Order", counterpartyHeader, "Date", "Order Status", "Payment Status", "Taxable (INR)", "GST (INR)", "Total (INR)"],
+      rows
+    );
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `bulkbridge-invoices-${filter || "all"}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    toast.success("Exported CSV", `${orders.length} ${orders.length === 1 ? "invoice" : "invoices"} downloaded`);
   }
 
   const totalInvoiced = orders.reduce((s, o) => s + o.total, 0);
@@ -69,12 +101,28 @@ export default function InvoicesPage() {
       title="Invoices"
       subtitle="GST-compliant tax invoices generated from real order data"
       actions={
-        <Select value={filter} onChange={(e) => setFilter(e.target.value)} className="h-9 w-44 text-xs">
-          <option value="">All orders</option>
-          {["pending", "accepted", "processing", "shipped", "delivered", "rejected", "cancelled"].map((s) => (
-            <option key={s} value={s}>{s.replace(/^\w/, (c) => c.toUpperCase())}</option>
-          ))}
-        </Select>
+        <div className="flex flex-wrap items-center gap-2">
+          <Select
+            aria-label="Filter invoices by order status"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            className="h-9 w-44 text-xs"
+          >
+            <option value="">All orders</option>
+            {["pending", "accepted", "processing", "shipped", "delivered", "rejected", "cancelled"].map((s) => (
+              <option key={s} value={s}>{s.replace(/^\w/, (c) => c.toUpperCase())}</option>
+            ))}
+          </Select>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={loading || orders.length === 0}
+            onClick={exportCsv}
+            icon={<FileDown className="h-3.5 w-3.5" aria-hidden="true" />}
+          >
+            Export CSV
+          </Button>
+        </div>
       }
     >
       <div className="grid gap-4 sm:grid-cols-3">
