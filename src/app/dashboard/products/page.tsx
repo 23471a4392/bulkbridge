@@ -30,7 +30,7 @@ import {
 import { money } from "@/lib/utils";
 
 type Category = { id: number; name: string };
-type Tier = { minQty: number; price: string };
+type Tier = { minQty: number | string; price: string };
 type Product = {
   id: number;
   name: string;
@@ -160,15 +160,47 @@ export default function ProductsDashboard() {
 
   function validate() {
     const e: Record<string, string> = {};
+    const moqNum = Number(form.moq);
+    const priceNum = Number(form.price);
     if (form.name.trim().length < 3) e.name = "Product name must be at least 3 characters";
     if (form.sku.trim().length < 3) e.sku = "SKU is required";
     if (!form.categoryId) e.categoryId = "Select a category";
     if (form.description.trim().length < 20) e.description = "Description must be at least 20 characters";
-    if (!(Number(form.moq) > 0)) e.moq = "MOQ must be greater than zero";
-    if (!(Number(form.price) > 0)) e.price = "Wholesale price must be greater than zero";
-    if (form.mrp && Number(form.mrp) <= Number(form.price)) e.mrp = "MRP should exceed the wholesale price";
+    if (!(moqNum > 0)) e.moq = "MOQ must be greater than zero";
+    if (!(priceNum > 0)) e.price = "Wholesale price must be greater than zero";
+    if (form.mrp && Number(form.mrp) <= priceNum) e.mrp = "MRP should exceed the wholesale price";
     if (Number(form.stock) < 0 || !Number.isFinite(Number(form.stock))) e.stock = "Stock cannot be negative";
+    if (Number(form.lowStockThreshold) < 0 || !Number.isFinite(Number(form.lowStockThreshold))) {
+      e.lowStockThreshold = "Low-stock threshold cannot be negative";
+    }
     if (Number(form.gstRate) < 0 || Number(form.gstRate) > 40) e.gstRate = "GST rate must be 0–40%";
+
+    const activeTiers = tiers.filter(
+      (t) => String(t.minQty).trim() !== "" || String(t.price).trim() !== ""
+    );
+    const seenQtys = new Set<number>();
+    for (const t of activeTiers) {
+      const qty = Number(t.minQty);
+      const tierPrice = Number(t.price);
+      if (!Number.isInteger(qty) || qty <= 0) {
+        e.tiers = "Each slab needs a whole minimum quantity.";
+        break;
+      }
+      if (moqNum > 0 && qty <= moqNum) {
+        e.tiers = `Discount slab quantity (${qty}) must exceed the MOQ (${moqNum}).`;
+        break;
+      }
+      if (!(tierPrice > 0) || (priceNum > 0 && tierPrice >= priceNum)) {
+        e.tiers = "Discount slab price must be positive and lower than the base wholesale price.";
+        break;
+      }
+      if (seenQtys.has(qty)) {
+        e.tiers = `Duplicate discount slab quantity (${qty}).`;
+        break;
+      }
+      seenQtys.add(qty);
+    }
+
     setErrors(e);
     return Object.keys(e).length === 0;
   }
@@ -177,25 +209,29 @@ export default function ProductsDashboard() {
     e.preventDefault();
     if (!validate()) return;
     setSaving(true);
+    const cleanName = form.name.trim();
     const payload = {
-      name: form.name,
-      sku: form.sku,
+      name: cleanName,
+      sku: form.sku.trim(),
       categoryId: Number(form.categoryId),
-      description: form.description,
-      unit: form.unit,
+      description: form.description.trim(),
+      unit: form.unit.trim() || "pcs",
       moq: Number(form.moq),
       price: Number(form.price),
       mrp: form.mrp ? Number(form.mrp) : null,
       gstRate: Number(form.gstRate),
       stock: Number(form.stock),
-      lowStockThreshold: Number(form.lowStockThreshold),
-      imageUrl: form.imageUrl,
-      tiers: tiers.filter((t) => Number(t.minQty) > 0 && Number(t.price) > 0).map((t) => ({ minQty: Number(t.minQty), price: Number(t.price) })),
+      lowStockThreshold: Number(form.lowStockThreshold || 0),
+      imageUrl: form.imageUrl.trim(),
+      tiers: tiers
+        .filter((t) => Number(t.minQty) > 0 && Number(t.price) > 0)
+        .map((t) => ({ minQty: Number(t.minQty), price: Number(t.price) }))
+        .sort((a, b) => a.minQty - b.minQty),
     };
     try {
       if (form.id) {
         await api("/api/products", { method: "PUT", body: { ...payload, id: form.id } });
-        toast.success("Product updated", `${form.name} has been saved.`);
+        toast.success("Product updated", `${cleanName} has been saved.`);
       } else {
         await api("/api/products", { method: "POST", body: payload });
         toast.success("Product submitted", "It is queued for administrator approval before going live.");
@@ -431,8 +467,9 @@ export default function ProductsDashboard() {
                 <p className="font-display text-sm font-bold text-ivory">Bulk discount slabs</p>
                 <p className="text-[11px] text-ivory-mute">Buyers automatically get the best price for their quantity.</p>
               </div>
-              <Button type="button" size="sm" variant="outline" onClick={() => setTiers([...tiers, { minQty: "", price: "" } as unknown as Tier])} icon={<Plus className="h-3.5 w-3.5" />}>Add slab</Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => setTiers([...tiers, { minQty: "", price: "" }])} icon={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}>Add slab</Button>
             </div>
+            {errors.tiers && <p role="alert" className="mt-2 text-xs text-danger">{errors.tiers}</p>}
             {tiers.length === 0 ? (
               <p className="mt-3 text-xs text-ivory-mute">No slabs — the base wholesale price applies at every quantity.</p>
             ) : (
@@ -440,12 +477,12 @@ export default function ProductsDashboard() {
                 {tiers.map((t, i) => (
                   <div key={i} className="flex flex-wrap items-end gap-2">
                     <Field label={`Quantity ${i + 1} +`} className="w-32">
-                      <Input type="number" min={1} value={t.minQty} onChange={(e) => setTiers(tiers.map((x, xi) => (xi === i ? { ...x, minQty: Number(e.target.value) } : x)))} />
+                      <Input type="number" min={1} value={t.minQty} onChange={(e) => setTiers(tiers.map((x, xi) => (xi === i ? { ...x, minQty: e.target.value } : x)))} />
                     </Field>
                     <Field label="Unit price" className="w-36">
                       <Input type="number" min={0} step="0.01" value={t.price} onChange={(e) => setTiers(tiers.map((x, xi) => (xi === i ? { ...x, price: e.target.value } : x)))} />
                     </Field>
-                    <Button type="button" size="sm" variant="ghost" className="text-danger" onClick={() => setTiers(tiers.filter((_, xi) => xi !== i))} icon={<Trash2 className="h-3.5 w-3.5" />}>Remove</Button>
+                    <Button type="button" size="sm" variant="ghost" className="text-danger" onClick={() => setTiers(tiers.filter((_, xi) => xi !== i))} icon={<Trash2 className="h-3.5 w-3.5" aria-hidden="true" />}>Remove</Button>
                   </div>
                 ))}
               </div>
