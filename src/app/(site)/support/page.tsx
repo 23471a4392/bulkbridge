@@ -111,16 +111,28 @@ export default function SupportPage() {
   }
 
   async function sendReply(ticket: Ticket, status?: Ticket["status"]) {
-    if (!reply.trim()) return;
+    if (ticket.status === "closed") {
+      toast.error("Ticket closed", "Closed tickets can no longer receive replies.");
+      return;
+    }
+    const trimmed = reply.trim();
+    const targetStatus =
+      status === "resolved" && user?.role !== "admin" ? "closed" : status;
+    const text =
+      trimmed || (targetStatus === "closed" || targetStatus === "resolved" ? `Ticket marked ${targetStatus}.` : "");
+    if (text.length < 2) {
+      toast.error("Message too short", "Enter at least 2 characters.");
+      return;
+    }
     setSaving(true);
     try {
       const res = await api<{ ticket: Ticket }>("/api/tickets", {
         method: "PATCH",
-        body: { id: ticket.id, text: reply.trim(), status },
+        body: { id: ticket.id, text, status: targetStatus },
       });
       setActive(res.ticket);
       setReply("");
-      toast.success("Reply sent");
+      toast.success(targetStatus === "closed" ? "Ticket closed" : "Reply sent");
       await reload();
     } catch (err) {
       toast.error("Reply failed", err instanceof Error ? err.message : undefined);
@@ -215,11 +227,23 @@ export default function SupportPage() {
       <Modal open={Boolean(active)} onClose={() => setActive(null)} title={active ? `${active.ticketNumber} — ${active.subject}` : ""} size="lg"
         footer={active ? (
           <>
-            <Button variant="ghost" onClick={() => setActive(null)}>Close</Button>
-            {active.status !== "resolved" && (
-              <Button variant="secondary" loading={saving} onClick={() => sendReply(active, "resolved")}>Mark resolved</Button>
+            <Button variant="ghost" onClick={() => setActive(null)}>Close dialog</Button>
+            {active.status !== "closed" && (
+              <>
+                {!(user.role !== "admin" && active.status === "resolved") && (
+                  <Button
+                    variant="secondary"
+                    loading={saving}
+                    onClick={() => sendReply(active, user.role === "admin" ? "resolved" : "closed")}
+                  >
+                    {user.role === "admin" ? "Mark resolved" : "Close ticket"}
+                  </Button>
+                )}
+                <Button loading={saving} disabled={reply.trim().length < 2} onClick={() => sendReply(active)}>
+                  Send reply
+                </Button>
+              </>
             )}
-            <Button loading={saving} disabled={!reply.trim()} onClick={() => sendReply(active)}>Send reply</Button>
           </>
         ) : undefined}>
         {active && (
@@ -240,9 +264,15 @@ export default function SupportPage() {
                 </div>
               ))}
             </div>
-            <Field label="Your reply">
-              <Textarea rows={4} value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Type your reply…" />
-            </Field>
+            {active.status === "closed" ? (
+              <p className="rounded-lg border border-graphite-3 bg-charcoal/50 px-3 py-2 text-xs text-ivory-mute">
+                This ticket is closed. Raise a new support ticket if you need further assistance.
+              </p>
+            ) : (
+              <Field label="Your reply" hint="Minimum 2 characters">
+                <Textarea rows={4} value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Type your reply…" />
+              </Field>
+            )}
           </div>
         )}
       </Modal>
