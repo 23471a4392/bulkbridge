@@ -39,6 +39,7 @@ import {
   Thumb,
 } from "@/components/ui";
 import { formatDate, money } from "@/lib/utils";
+import { isSafeWebsiteUrl, isValidGstin, normalizeGstin } from "@/lib/validators";
 
 type Address = { id: number; label: string; name: string; phone: string; line1: string; line2: string | null; city: string; state: string; postalCode: string; country: string; isDefault: boolean };
 type WishlistItem = { id: number; product: { id: number; name: string; imageUrl: string | null; price: number; moq: number; unit: string; stock: number; status: string }; seller: { businessName: string | null; name: string } | null };
@@ -138,9 +139,34 @@ function ProfileTab({ onSaved }: { onSaved: () => void }) {
   async function saveProfile(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    const cleaned = {
+      name: form.name.trim(),
+      businessName: form.businessName.trim(),
+      phone: form.phone.trim(),
+      website: form.website.trim(),
+      bio: form.bio.trim(),
+      address: form.address.trim(),
+      city: form.city.trim(),
+      state: form.state.trim(),
+      postalCode: form.postalCode.trim(),
+      country: form.country.trim() || "India",
+      gstin: normalizeGstin(form.gstin),
+    };
+    if (cleaned.name.length < 2) {
+      return setError("Contact person name must be at least 2 characters.");
+    }
+    if (cleaned.website && !isSafeWebsiteUrl(cleaned.website)) {
+      return setError("Website must be a valid http:// or https:// URL.");
+    }
+    if (cleaned.gstin && !isValidGstin(cleaned.gstin)) {
+      return setError("GSTIN must be exactly 15 alphanumeric characters.");
+    }
+    if (cleaned.postalCode && !/^[0-9]{5,10}$/.test(cleaned.postalCode)) {
+      return setError("Postal code must contain 5 to 10 digits.");
+    }
     setSaving(true);
     try {
-      const res = await api<{ user: typeof user }>("/api/auth/profile", { method: "POST", body: form });
+      const res = await api<{ user: typeof user }>("/api/auth/profile", { method: "POST", body: cleaned });
       setSessionUser(res.user);
       onSaved();
       toast.success("Profile updated", "Your business details are saved.");
@@ -156,6 +182,10 @@ function ProfileTab({ onSaved }: { onSaved: () => void }) {
   async function changePassword(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    if (passwords.newPassword.length < 8 || !/[A-Z]/.test(passwords.newPassword) || !/[0-9]/.test(passwords.newPassword)) {
+      setError("New password must be at least 8 characters with one capital letter and one number.");
+      return;
+    }
     if (passwords.newPassword !== passwords.confirm) {
       setError("New passwords do not match");
       return;
@@ -180,19 +210,19 @@ function ProfileTab({ onSaved }: { onSaved: () => void }) {
   return (
     <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
       <Card className="p-5">
-        <h2 className="flex items-center gap-2 font-display text-base font-bold text-ivory"><UserCog className="h-4 w-4 text-emerald" /> Business profile</h2>
+        <h2 className="flex items-center gap-2 font-display text-base font-bold text-ivory"><UserCog aria-hidden="true" className="h-4 w-4 text-emerald" /> Business profile</h2>
         <form onSubmit={saveProfile} className="mt-4 grid gap-4 sm:grid-cols-2">
           <Field label="Contact person" required><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
           <Field label="Business name"><Input value={form.businessName} onChange={(e) => setForm({ ...form, businessName: e.target.value })} /></Field>
           <Field label="Phone"><Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Field>
           <Field label="Website"><Input value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} placeholder="https://" /></Field>
-          <Field label="GSTIN"><Input value={form.gstin} onChange={(e) => setForm({ ...form, gstin: e.target.value.toUpperCase() })} maxLength={15} /></Field>
+          <Field label="GSTIN"><Input value={form.gstin} onChange={(e) => setForm({ ...form, gstin: normalizeGstin(e.target.value) })} maxLength={15} /></Field>
           <Field label="Postal code"><Input value={form.postalCode} onChange={(e) => setForm({ ...form, postalCode: e.target.value })} /></Field>
           <Field label="City"><Input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} /></Field>
           <Field label="State"><Input value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })} /></Field>
           <Field label="Registered address" className="sm:col-span-2"><Input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} /></Field>
           <Field label="About the business" className="sm:col-span-2"><Textarea rows={3} value={form.bio} onChange={(e) => setForm({ ...form, bio: e.target.value })} /></Field>
-          {error && <p className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger sm:col-span-2">{error}</p>}
+          {error && <p role="alert" className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger sm:col-span-2">{error}</p>}
           <div className="sm:col-span-2"><Button type="submit" loading={saving}>Save profile</Button></div>
         </form>
       </Card>
@@ -201,7 +231,7 @@ function ProfileTab({ onSaved }: { onSaved: () => void }) {
         <h2 className="font-display text-base font-bold text-ivory">Change password</h2>
         <form onSubmit={changePassword} className="mt-4 space-y-3">
           <Field label="Current password" required><Input type="password" value={passwords.currentPassword} onChange={(e) => setPasswords({ ...passwords, currentPassword: e.target.value })} required /></Field>
-          <Field label="New password" required hint="Minimum 8 characters"><Input type="password" value={passwords.newPassword} onChange={(e) => setPasswords({ ...passwords, newPassword: e.target.value })} minLength={8} required /></Field>
+          <Field label="New password" required hint="Minimum 8 characters, one capital letter and one number"><Input type="password" value={passwords.newPassword} onChange={(e) => setPasswords({ ...passwords, newPassword: e.target.value })} minLength={8} required /></Field>
           <Field label="Confirm new password" required><Input type="password" value={passwords.confirm} onChange={(e) => setPasswords({ ...passwords, confirm: e.target.value })} required /></Field>
           <Button type="submit" variant="secondary" className="w-full" loading={changingPassword}>Update password</Button>
         </form>
@@ -224,9 +254,25 @@ function VerificationTab() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    const cleaned = {
+      gstin: normalizeGstin(form.gstin),
+      businessName: form.businessName.trim(),
+      phone: form.phone.trim(),
+      address: form.address.trim(),
+      city: form.city.trim(),
+      state: form.state.trim(),
+    };
+    if (!isValidGstin(cleaned.gstin)) {
+      toast.error("Invalid GSTIN", "GSTIN must be exactly 15 alphanumeric characters.");
+      return;
+    }
+    if (cleaned.businessName.length < 2) {
+      toast.error("Business name required", "Enter your registered business name.");
+      return;
+    }
     setSaving(true);
     try {
-      await api("/api/auth/profile", { method: "POST", body: { ...form, submitVerification: true } });
+      await api("/api/auth/profile", { method: "POST", body: { ...cleaned, submitVerification: true } });
       await refresh();
       toast.success("Submitted for verification", "An administrator will review your business details.");
     } catch (err) {
@@ -319,13 +365,29 @@ function AddressesTab() {
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
+    const cleaned = {
+      label: form.label.trim(),
+      name: form.name.trim(),
+      phone: form.phone.trim(),
+      line1: form.line1.trim(),
+      line2: form.line2.trim(),
+      city: form.city.trim(),
+      state: form.state.trim(),
+      postalCode: form.postalCode.trim(),
+      country: form.country.trim() || "India",
+      isDefault: form.isDefault,
+    };
+    if (!/^[0-9]{5,10}$/.test(cleaned.postalCode)) {
+      toast.error("Invalid postal code", "Postal code must contain 5 to 10 digits.");
+      return;
+    }
     setSaving(true);
     try {
       if (editing) {
-        await api("/api/addresses", { method: "PUT", body: { ...form, id: editing.id } });
+        await api("/api/addresses", { method: "PUT", body: { ...cleaned, id: editing.id } });
         toast.success("Address updated");
       } else {
-        await api("/api/addresses", { method: "POST", body: form });
+        await api("/api/addresses", { method: "POST", body: cleaned });
         toast.success("Address saved");
       }
       setOpen(false);
