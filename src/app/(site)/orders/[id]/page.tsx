@@ -35,6 +35,7 @@ import {
   Textarea,
   Thumb,
 } from "@/components/ui";
+import { carrierTrackingUrl, orderStepProgress } from "@/lib/order-timeline";
 import { validatePaymentPayload, type PaymentMethod } from "@/lib/payment-validation";
 import { formatDateTime, money, ORDER_FLOW } from "@/lib/utils";
 
@@ -181,14 +182,13 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     );
 
   const { order, items, side } = data;
-  const stepIndex = ORDER_FLOW.indexOf(order.status as (typeof ORDER_FLOW)[number]);
-  const terminal = ["delivered", "rejected", "cancelled"].includes(order.status);
+  const { stepIndex, percent, terminal, cancelledOrRejected } = orderStepProgress(order.status);
 
   return (
     <main className="mx-auto max-w-[1200px] px-4 py-10 lg:px-8">
-      <nav className="mb-4 flex items-center gap-2 text-xs text-ivory-mute">
+      <nav aria-label="Breadcrumb" className="mb-4 flex items-center gap-2 text-xs text-ivory-mute">
         <Link href="/orders" className="hover:text-emerald">My orders</Link>
-        <span>/</span>
+        <span aria-hidden="true">/</span>
         <span className="text-ivory-dim">{order.orderNumber}</span>
       </nav>
 
@@ -200,17 +200,31 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge status={order.status} />
           <StatusBadge status={order.paymentStatus} />
-          <Button size="sm" variant="outline" onClick={() => window.open(`/api/orders/${order.id}/invoice`, "_blank")} icon={<FileDown className="h-4 w-4" />}>
+          <Button size="sm" variant="outline" onClick={() => window.open(`/api/orders/${order.id}/invoice`, "_blank", "noopener,noreferrer")} icon={<FileDown aria-hidden="true" className="h-4 w-4" />}>
             Download invoice
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => window.print()} icon={<Printer className="h-4 w-4" />}>Print</Button>
+          <Button size="sm" variant="ghost" onClick={() => window.print()} icon={<Printer aria-hidden="true" className="h-4 w-4" />}>Print</Button>
         </div>
       </div>
 
       {/* ------------------------------ progress ------------------------------ */}
       <Card className="mt-6 p-5">
-        <h2 className="font-display text-base font-bold text-ivory">Order progress</h2>
-        {terminal && order.status !== "delivered" ? (
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-display text-base font-bold text-ivory">Order progress</h2>
+          {!cancelledOrRejected && (
+            <span
+              role="progressbar"
+              aria-label="Order fulfillment progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={percent}
+              className="rounded-full border border-emerald/40 bg-emerald/10 px-2.5 py-0.5 text-xs font-semibold text-emerald"
+            >
+              {percent}% complete
+            </span>
+          )}
+        </div>
+        {cancelledOrRejected ? (
           <div className="mt-4 rounded-xl border border-danger/40 bg-danger/10 p-4 text-sm text-danger">
             This order is <strong>{order.status}</strong>.
             {order.rejectionReason ? ` Reason: ${order.rejectionReason}` : ""} Stock has been returned to the supplier
@@ -294,9 +308,11 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
           {data.shipments.length > 0 && (
             <Card className="p-5">
               <h2 className="flex items-center gap-2 font-display text-base font-bold text-ivory">
-                <Truck className="h-4 w-4 text-emerald" /> Shipment tracking
+                <Truck aria-hidden="true" className="h-4 w-4 text-emerald" /> Shipment tracking
               </h2>
-              {data.shipments.map((s) => (
+              {data.shipments.map((s) => {
+                const trackUrl = carrierTrackingUrl(s.carrier, s.trackingNumber);
+                return (
                 <div key={s.id} className="mt-4 rounded-xl border border-graphite-3 bg-charcoal/40 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
@@ -307,8 +323,18 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                         className="inline-flex items-center gap-1 rounded-md border border-graphite-3 px-2 py-0.5 text-[11px] text-ivory-dim transition hover:border-emerald hover:text-emerald"
                         aria-label={`Copy tracking number ${s.trackingNumber}`}
                       >
-                        <Copy className="h-3 w-3" /> Copy
+                        <Copy aria-hidden="true" className="h-3 w-3" /> Copy
                       </button>
+                      {trackUrl && (
+                        <a
+                          href={trackUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded-md border border-emerald/40 bg-emerald/10 px-2 py-0.5 text-[11px] font-medium text-emerald transition hover:bg-emerald/20"
+                        >
+                          Track with {s.carrier} ↗
+                        </a>
+                      )}
                     </div>
                     <StatusBadge status={s.status} label={s.status.replace(/_/g, " ")} />
                   </div>
@@ -322,7 +348,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                     ))}
                   </ul>
                 </div>
-              ))}
+                );
+              })}
             </Card>
           )}
 
