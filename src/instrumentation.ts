@@ -9,6 +9,7 @@ import { seedDatabase } from "@/lib/seed";
  */
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  if (process.env.NEXT_PHASE === "phase-production-build") return;
   if (process.env.USE_PGLITE === "true") {
     try {
       await migrate(db as Parameters<typeof migrate>[0], { migrationsFolder: "drizzle" });
