@@ -20,6 +20,7 @@ import {
 import { api } from "@/lib/client-api";
 import { useSession } from "@/lib/session-store";
 import { cn, roleLabel } from "@/lib/utils";
+import { displayEntityName, getInitials } from "@/lib/user-display";
 import { Badge } from "@/components/ui";
 
 const NAV = [
@@ -191,11 +192,11 @@ export function SiteHeader() {
                 className="flex items-center gap-2 rounded-lg border border-graphite-3 bg-graphite/60 py-1.5 pr-2 pl-2.5 transition hover:border-emerald/50"
               >
                 <span className="grid h-7 w-7 place-items-center rounded-md bg-emerald/20 text-xs font-bold text-emerald">
-                  {(user.businessName ?? user.name).slice(0, 2).toUpperCase()}
+                  {getInitials(displayEntityName(user))}
                 </span>
                 <span className="hidden text-left sm:block">
                   <span className="block max-w-[10rem] truncate text-xs font-semibold text-ivory">
-                    {user.businessName ?? user.name}
+                    {displayEntityName(user)}
                   </span>
                   <span className="block text-[10px] text-ivory-mute">{roleLabel(user.role)}</span>
                 </span>
