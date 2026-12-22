@@ -88,10 +88,17 @@ export default function InventoryPage() {
 
   async function saveStock(p: Product) {
     const draft = drafts[p.id];
-    const stock = Number(draft?.stock);
-    const threshold = Number(draft?.threshold);
-    if (!Number.isInteger(stock) || stock < 0) return toast.error("Invalid stock", "Enter a whole non-negative number.");
-    if (!Number.isInteger(threshold) || threshold < 0) return toast.error("Invalid threshold", "Enter a whole non-negative number.");
+    const rawStock = draft?.stock?.trim() ?? "";
+    const rawThreshold = draft?.threshold?.trim() ?? "";
+    if (!/^\d+$/.test(rawStock)) {
+      return toast.error("Invalid stock", "Enter a whole non-negative number.");
+    }
+    if (!/^\d+$/.test(rawThreshold)) {
+      return toast.error("Invalid threshold", "Enter a whole non-negative number.");
+    }
+    const stock = Number(rawStock);
+    const threshold = Number(rawThreshold);
+    if (stock === p.stock && threshold === p.lowStockThreshold) return;
     setSavingId(p.id);
     try {
       await api("/api/products", {
@@ -135,7 +142,12 @@ export default function InventoryPage() {
       title="Inventory management"
       subtitle="Adjust stock levels and reorder thresholds in real time"
       actions={
-        <Select value={filter} onChange={(e) => setFilter(e.target.value)} className="h-9 w-44 text-xs">
+        <Select
+          aria-label="Filter inventory by stock level"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          className="h-9 w-44 text-xs"
+        >
           <option value="all">All products</option>
           <option value="low">Low stock</option>
           <option value="out">Out of stock</option>
@@ -144,17 +156,27 @@ export default function InventoryPage() {
       }
     >
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Units on hand" value={totalUnits.toLocaleString("en-IN")} icon={<Warehouse className="h-5 w-5" />} />
-        <Stat label="Inventory value" value={money(stockValue)} icon={<Save className="h-5 w-5" />} tone="gold" />
-        <Stat label="Low stock lines" value={lowCount} delta="At or below threshold" icon={<AlertTriangle className="h-5 w-5" />} tone={lowCount ? "danger" : "emerald"} />
-        <Stat label="Out of stock" value={outCount} icon={<AlertTriangle className="h-5 w-5" />} tone={outCount ? "danger" : "neutral"} />
+        <Stat label="Units on hand" value={totalUnits.toLocaleString("en-IN")} icon={<Warehouse className="h-5 w-5" aria-hidden="true" />} />
+        <Stat label="Inventory value" value={money(stockValue)} icon={<Save className="h-5 w-5" aria-hidden="true" />} tone="gold" />
+        <Stat label="Low stock lines" value={lowCount} delta="At or below threshold" icon={<AlertTriangle className="h-5 w-5" aria-hidden="true" />} tone={lowCount ? "danger" : "emerald"} />
+        <Stat label="Out of stock" value={outCount} icon={<AlertTriangle className="h-5 w-5" aria-hidden="true" />} tone={outCount ? "danger" : "neutral"} />
       </div>
 
       {loading ? (
         <Loading label="Loading inventory…" />
       ) : visible.length === 0 ? (
         <div className="mt-6">
-          <EmptyState title="Nothing to show" message="No products match this stock filter." />
+          <EmptyState
+            title="Nothing to show"
+            message="No products match this stock filter."
+            action={
+              filter !== "all" ? (
+                <Button size="sm" variant="outline" onClick={() => setFilter("all")}>
+                  Show all products
+                </Button>
+              ) : undefined
+            }
+          />
         </div>
       ) : (
         <Card className="mt-6 overflow-hidden p-0">
@@ -172,6 +194,12 @@ export default function InventoryPage() {
             <tbody>
               {visible.map((p) => {
                 const low = p.stock <= p.lowStockThreshold;
+                const draftStock = drafts[p.id]?.stock ?? String(p.stock);
+                const draftThreshold = drafts[p.id]?.threshold ?? String(p.lowStockThreshold);
+                const dirty =
+                  draftStock.trim() !== String(p.stock) ||
+                  draftThreshold.trim() !== String(p.lowStockThreshold);
+                const draftValid = /^\d+$/.test(draftStock.trim()) && /^\d+$/.test(draftThreshold.trim());
                 return (
                   <TR key={p.id}>
                     <TD>
@@ -192,7 +220,8 @@ export default function InventoryPage() {
                       <Input
                         type="number"
                         min={0}
-                        value={drafts[p.id]?.stock ?? String(p.stock)}
+                        aria-label={`Stock quantity for ${p.name}`}
+                        value={draftStock}
                         onChange={(e) =>
                           setDrafts((prev) => ({
                             ...prev,
@@ -206,7 +235,8 @@ export default function InventoryPage() {
                       <Input
                         type="number"
                         min={0}
-                        value={drafts[p.id]?.threshold ?? String(p.lowStockThreshold)}
+                        aria-label={`Low-stock threshold for ${p.name}`}
+                        value={draftThreshold}
                         onChange={(e) =>
                           setDrafts((prev) => ({
                             ...prev,
@@ -217,7 +247,14 @@ export default function InventoryPage() {
                       />
                     </TD>
                     <TD className="text-right">
-                      <Button size="sm" loading={savingId === p.id} onClick={() => saveStock(p)} icon={<Save className="h-3.5 w-3.5" />}>
+                      <Button
+                        size="sm"
+                        aria-label={`Save inventory for ${p.name}`}
+                        disabled={!dirty || !draftValid}
+                        loading={savingId === p.id}
+                        onClick={() => saveStock(p)}
+                        icon={<Save className="h-3.5 w-3.5" aria-hidden="true" />}
+                      >
                         Save
                       </Button>
                     </TD>
