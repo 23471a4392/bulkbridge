@@ -1,5 +1,6 @@
 import { db } from "@/db";
 import { notifications, auditLogs } from "@/db/schema";
+import { serializeAuditMeta } from "@/lib/audit";
 export {
   parseThread,
   parseTimeline,
@@ -44,10 +45,10 @@ export async function logAudit(input: {
   try {
     await db.insert(auditLogs).values({
       actorId: input.actorId ?? null,
-      action: input.action,
-      entity: input.entity,
+      action: input.action.trim(),
+      entity: input.entity.trim(),
       entityId: input.entityId != null ? String(input.entityId) : null,
-      meta: input.meta ? JSON.stringify(input.meta) : null,
+      meta: serializeAuditMeta(input.meta),
     });
   } catch (error) {
     console.error("[audit-failed]", error);
