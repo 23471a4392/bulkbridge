@@ -10,7 +10,7 @@ BULKBRIDGE is a production-grade, database-backed B2B wholesale marketplace conn
 
 ### 1. Authentication, Security & Roles
 - **Four roles:** `manufacturer`, `wholesaler`, `retailer`, `admin`
-- **Security:** `bcryptjs` password hashing, HTTP-only HS256 JWT session cookies (`jose`), `zod` request validation on every API route, role-based access control (RBAC), account suspension checks, and single-use password reset tokens (`/forgot-password`, `/reset-password`).
+- **Security:** `bcryptjs` password hashing, HTTP-only HS256 JWT session cookies (`jose`), `zod` request validation on every API route, sliding-window auth rate limiting, global security headers (`next.config.ts`), magic-byte upload verification, audit metadata redaction, role-based access control (RBAC), account suspension checks, and single-use password reset tokens (`/forgot-password`, `/reset-password`).
 - **Business Verification:** Manufacturers and wholesalers submit GSTIN and business details; administrators verify or reject accounts before listing/full trade access is enabled.
 
 ### 2. Manufacturer Module (`/dashboard/*`)
@@ -19,13 +19,13 @@ BULKBRIDGE is a production-grade, database-backed B2B wholesale marketplace conn
 - Live **inventory management** (`/dashboard/inventory`) with low-stock threshold alerts.
 - **Incoming order management** (`/dashboard/orders`): accept, reject (with automatic stock restoration & reason), mark processing, dispatch with carrier + tracking number, and mark delivered.
 - **Quotation desk** (`/dashboard/quotations`): respond to RFQs, negotiate multi-turn price offers, and track conversions.
-- **Customer inquiries** (`/dashboard/inquiries`), **sales analytics** (`/dashboard/analytics`), and **GST invoices** (`/dashboard/invoices`).
+- **Customer inquiries** (`/dashboard/inquiries`), **sales analytics** (`/dashboard/analytics`), and **GST invoices** (`/dashboard/invoices`) with formula-safe CSV export.
 
 ### 3. Wholesaler & Retailer Module (`/products`, `/manufacturers`, `/compare`, `/cart`, `/orders`, `/quotations`, `/account`)
 - Marketplace search, category browsing (`/categories`), and advanced filters (price range, max MOQ, minimum rating, in-stock only, sorting, pagination).
 - **Supplier directory** (`/manufacturers`, `/manufacturers/[id]`) and **side-by-side product & supplier price comparison** (`/compare` and in-marketplace compare modal).
 - **Shopping cart & checkout** (`/cart`, `/checkout`): automatic supplier grouping, tiered bulk price recalculation, per-line GST calculation, freight calculation, saved addresses, and **UPI / Card / Net Banking / Wallet / Trade Credit** payment flow (simulated payment mode when PSP credentials are not configured).
-- **Order tracking & reordering** (`/orders`, `/orders/[id]`): timeline events, shipment tracking, one-click reorder, downloadable **GST Tax Invoices** (`/api/orders/[id]/invoice`), and **verified-purchase supplier ratings/reviews**.
+- **Order tracking & reordering** (`/orders`, `/orders/[id]`): progress bar, timeline events, verified carrier shipment tracking links, one-click reorder, downloadable **GST Tax Invoices** (`/api/orders/[id]/invoice` with intra-state CGST+SGST / inter-state IGST splits), and **verified-purchase supplier ratings/reviews**.
 - **Wishlist**, **saved addresses**, **notifications** (`/notifications`), and **support tickets** (`/support`).
 
 ### 4. Administrator Console (`/admin`)
@@ -175,6 +175,8 @@ All accounts are seeded into PostgreSQL automatically and work immediately at `h
 | Variable | Description | Default |
 |---|---|---|
 | `DATABASE_URL` | PostgreSQL connection string | `postgresql://postgres:postgres@127.0.0.1:5432/app_db` |
+| `USE_PGLITE` | Use local embedded `@electric-sql/pglite` instead of PostgreSQL | `false` |
+| `NEXT_PUBLIC_SITE_URL` | Canonical origin URL for SEO & OpenGraph metadata | `http://localhost:3000` |
 | `JWT_SECRET` | HS256 secret for signing HTTP-only auth cookies | Random string |
 | `PLATFORM_COMMISSION_RATE` | Platform commission % for admin analytics | `2.5` |
 | `DISABLE_AUTO_SEED` | Disable automatic demo seeding on startup | `false` |
@@ -182,7 +184,30 @@ All accounts are seeded into PostgreSQL automatically and work immediately at `h
 
 ---
 
+## Documentation
+
+- [Architecture Overview](docs/ARCHITECTURE.md)
+- [REST API Reference](docs/API.md)
+- [Database Schema & Migrations](docs/DATABASE.md)
+- [Testing Guide](docs/TESTING.md)
+- [Deployment & Operations Guide](docs/DEPLOYMENT.md)
+- [Development Roadmap](docs/ROADMAP.md)
+- [Contributing Guidelines](CONTRIBUTING.md)
+- [Security Policy](SECURITY.md)
+
+---
+
 ## Testing Instructions
+
+### Quality Checks, Unit & PGlite Integration Tests
+Run linting, strict TypeScript typechecking, unit + PGlite database integration tests, and production build checks without needing an external database:
+
+```cmd
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
 
 ### Automated End-to-End Test Suite
 With the server running on `http://localhost:3000`, run:
