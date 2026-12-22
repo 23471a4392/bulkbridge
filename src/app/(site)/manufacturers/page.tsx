@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { BadgeCheck, Building2, MapPin, Search, Star } from "lucide-react";
 import { api } from "@/lib/client-api";
+import { displayEntityName, getInitials } from "@/lib/user-display";
 import { Badge, Button, Card, EmptyState, Input, Loading, Select } from "@/components/ui";
 import { money } from "@/lib/utils";
 
@@ -36,9 +37,10 @@ function ManufacturersContent() {
   const [qOverride, setQOverride] = useState<string | null>(null);
   const [state, setState] = useState("");
   const [verified, setVerified] = useState("true");
+  const [refreshTick, setRefreshTick] = useState(0);
 
   const q = qOverride ?? searchParams.get("q") ?? "";
-  const fetchKey = `${q}:${state}:${verified}`;
+  const fetchKey = `${q}:${state}:${verified}:${refreshTick}`;
 
   useEffect(() => {
     let mounted = true;
@@ -79,23 +81,36 @@ function ManufacturersContent() {
 
       <Card className="mt-6 grid gap-3 p-4 sm:grid-cols-[1fr_12rem_12rem]">
         <div className="relative">
-          <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ivory-mute" />
-          <Input className="pl-9" value={q} onChange={(e) => setQOverride(e.target.value)} placeholder="Search by business, city or capability" />
+          <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ivory-mute" />
+          <Input
+            type="search"
+            aria-label="Search suppliers by business, city, or capability"
+            className="pl-9"
+            value={q}
+            onChange={(e) => setQOverride(e.target.value)}
+            placeholder="Search by business, city or capability"
+          />
         </div>
-        <Select value={state} onChange={(e) => setState(e.target.value)}>
+        <Select aria-label="Filter suppliers by state" value={state} onChange={(e) => setState(e.target.value)}>
           <option value="">All states</option>
           {states.map((s) => (
             <option key={s} value={s}>{s}</option>
           ))}
         </Select>
-        <Select value={verified} onChange={(e) => setVerified(e.target.value)}>
+        <Select aria-label="Filter suppliers by verification status" value={verified} onChange={(e) => setVerified(e.target.value)}>
           <option value="true">Verified only</option>
           <option value="false">Include pending</option>
         </Select>
       </Card>
 
       {loading && <Loading label="Loading suppliers…" />}
-      {error && <EmptyState title="Could not load suppliers" message={error} />}
+      {error && (
+        <EmptyState
+          title="Could not load suppliers"
+          message={error}
+          action={<Button size="sm" onClick={() => setRefreshTick((t) => t + 1)}>Retry</Button>}
+        />
+      )}
       {!loading && !error && items.length === 0 && (
         <EmptyState
           title="No suppliers match your search"
@@ -119,25 +134,28 @@ function ManufacturersContent() {
 
       {!loading && !error && items.length > 0 && (
         <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {items.map((s) => (
+          {items.map((s) => {
+            const label = displayEntityName(s);
+            const location = [s.city, s.state].filter(Boolean).join(", ") || "Location unlisted";
+            return (
             <Link key={s.id} href={`/manufacturers/${s.id}`}>
               <Card hover className="h-full p-5">
                 <div className="flex items-start gap-3">
                   <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-emerald/15 font-display text-sm font-bold text-emerald">
-                    {(s.businessName ?? s.name).slice(0, 2).toUpperCase()}
+                    {getInitials(label)}
                   </span>
                   <div className="min-w-0">
-                    <p className="truncate font-display text-base font-bold text-ivory">{s.businessName ?? s.name}</p>
+                    <p className="truncate font-display text-base font-bold text-ivory">{label}</p>
                     <p className="mt-0.5 flex items-center gap-1 text-xs text-ivory-mute">
-                      <MapPin className="h-3 w-3" /> {s.city}, {s.state}
+                      <MapPin aria-hidden="true" className="h-3 w-3" /> {location}
                     </p>
                     <div className="mt-1.5 flex items-center gap-2">
                       <Badge tone={s.verificationStatus === "verified" ? "emerald" : "warn"}>
-                        {s.verificationStatus === "verified" ? <BadgeCheck className="h-3 w-3" /> : null}
+                        {s.verificationStatus === "verified" ? <BadgeCheck aria-hidden="true" className="h-3 w-3" /> : null}
                         {s.verificationStatus}
                       </Badge>
                       <span className="flex items-center gap-1 text-xs text-gold">
-                        <Star className="h-3 w-3 fill-gold" /> {s.rating ? s.rating.toFixed(1) : "—"} ({s.reviewCount})
+                        <Star aria-hidden="true" className="h-3 w-3 fill-gold" /> {s.rating ? s.rating.toFixed(1) : "—"} ({s.reviewCount})
                       </span>
                     </div>
                   </div>
@@ -161,11 +179,12 @@ function ManufacturersContent() {
                 </dl>
 
                 <p className="mt-3 flex items-center gap-1.5 text-xs font-semibold text-emerald">
-                  <Building2 className="h-3.5 w-3.5" /> View catalogue
+                  <Building2 aria-hidden="true" className="h-3.5 w-3.5" /> View catalogue
                 </p>
               </Card>
             </Link>
-          ))}
+            );
+          })}
         </div>
       )}
     </main>
