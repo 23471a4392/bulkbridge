@@ -6,14 +6,15 @@ import { users, products, orders, reviews, categories } from "@/db/schema";
 import { ProductCard } from "@/components/product-card";
 import { Badge, Card, EmptyState, Stars } from "@/components/ui";
 import { formatDate, money, num } from "@/lib/utils";
+import { parsePositiveIntParam } from "@/lib/validators";
 import { BadgeCheck, Building2, Globe, Mail, MapPin, Phone, ShieldCheck, Truck } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
 export default async function SupplierPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const supplierId = Number(id);
-  if (!Number.isFinite(supplierId)) notFound();
+  const supplierId = parsePositiveIntParam(id);
+  if (!supplierId) notFound();
 
   const [supplier] = await db.select().from(users).where(eq(users.id, supplierId)).limit(1);
   if (!supplier || supplier.role !== "manufacturer" || supplier.suspended) notFound();
@@ -30,7 +31,7 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
         total: orders.id,
       })
       .from(orders)
-      .where(eq(orders.sellerId, supplierId)),
+      .where(and(eq(orders.sellerId, supplierId), eq(orders.status, "delivered"))),
     db
       .select({ review: reviews, author: users })
       .from(reviews)
@@ -47,11 +48,11 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
 
   return (
     <main className="mx-auto max-w-[1400px] px-4 py-10 lg:px-8">
-      <nav className="mb-5 flex items-center gap-2 text-xs text-ivory-mute">
+      <nav aria-label="Breadcrumb" className="mb-5 flex items-center gap-2 text-xs text-ivory-mute">
         <Link href="/" className="hover:text-emerald">Home</Link>
-        <span>/</span>
+        <span aria-hidden="true">/</span>
         <Link href="/manufacturers" className="hover:text-emerald">Suppliers</Link>
-        <span>/</span>
+        <span aria-hidden="true">/</span>
         <span className="text-ivory-dim">{supplier.businessName ?? supplier.name}</span>
       </nav>
 
@@ -67,16 +68,16 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
                   {supplier.businessName ?? supplier.name}
                 </h1>
                 {supplier.verificationStatus === "verified" && (
-                  <Badge tone="emerald"><BadgeCheck className="h-3 w-3" /> Verified manufacturer</Badge>
+                  <Badge tone="emerald"><BadgeCheck aria-hidden="true" className="h-3 w-3" /> Verified manufacturer</Badge>
                 )}
               </div>
               <p className="mt-2 max-w-3xl text-sm leading-relaxed text-ivory-dim">{supplier.bio}</p>
               <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-xs text-ivory-mute">
-                <span className="flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5" /> {supplier.city}, {supplier.state}, {supplier.country}</span>
-                {supplier.phone && <span className="flex items-center gap-1.5"><Phone className="h-3.5 w-3.5" /> {supplier.phone}</span>}
-                <span className="flex items-center gap-1.5"><Mail className="h-3.5 w-3.5" /> {supplier.email}</span>
-                {supplier.website && <span className="flex items-center gap-1.5"><Globe className="h-3.5 w-3.5" /> {supplier.website}</span>}
-                <span className="flex items-center gap-1.5"><ShieldCheck className="h-3.5 w-3.5" /> GSTIN {supplier.gstin ?? "—"}</span>
+                <span className="flex items-center gap-1.5"><MapPin aria-hidden="true" className="h-3.5 w-3.5" /> {supplier.city}, {supplier.state}, {supplier.country}</span>
+                {supplier.phone && <span className="flex items-center gap-1.5"><Phone aria-hidden="true" className="h-3.5 w-3.5" /> {supplier.phone}</span>}
+                <span className="flex items-center gap-1.5"><Mail aria-hidden="true" className="h-3.5 w-3.5" /> {supplier.email}</span>
+                {supplier.website && <span className="flex items-center gap-1.5"><Globe aria-hidden="true" className="h-3.5 w-3.5" /> {supplier.website}</span>}
+                <span className="flex items-center gap-1.5"><ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" /> GSTIN {supplier.gstin ?? "—"}</span>
               </div>
             </div>
           </div>
@@ -89,7 +90,7 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
               { label: "Member since", value: formatDate(supplier.createdAt), icon: ShieldCheck },
             ].map((m) => (
               <div key={m.label} className="rounded-xl border border-graphite-3 bg-charcoal/50 p-4">
-                <m.icon className="h-4 w-4 text-gold" />
+                <m.icon aria-hidden="true" className="h-4 w-4 text-gold" />
                 <dt className="mt-2 text-[11px] tracking-wider text-ivory-mute uppercase">{m.label}</dt>
                 <dd className="font-display text-lg font-bold text-ivory">{m.value}</dd>
               </div>
