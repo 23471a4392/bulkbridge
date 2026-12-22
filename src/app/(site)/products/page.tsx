@@ -253,33 +253,40 @@ function ProductsContent() {
 
   return (
     <main className="mx-auto max-w-[1400px] px-4 py-8 lg:px-8">
-      <nav className="mb-4 flex items-center gap-2 text-xs text-ivory-mute">
+      <nav aria-label="Breadcrumb" className="mb-4 flex items-center gap-2 text-xs text-ivory-mute">
         <Link href="/" className="hover:text-emerald">Home</Link>
-        <span>/</span>
+        <span aria-hidden="true">/</span>
         <span className="text-ivory-dim">Marketplace</span>
       </nav>
 
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-3xl font-extrabold text-ivory">Wholesale marketplace</h1>
-          <p className="mt-1 text-sm text-ivory-mute">
+          <p className="mt-1 text-sm text-ivory-mute" aria-live="polite">
             {data ? `${data.total} approved products` : "Loading catalogue"} from verified manufacturers
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {compare.length > 0 && (
-            <Button variant="gold" size="sm" onClick={openCompare} icon={<GitCompareArrows className="h-4 w-4" />}>
+            <Button variant="gold" size="sm" onClick={openCompare} icon={<GitCompareArrows className="h-4 w-4" aria-hidden="true" />}>
               Compare ({compare.length})
             </Button>
           )}
-          <Button variant="secondary" size="sm" onClick={() => setShowFilters((v) => !v)} icon={<SlidersHorizontal className="h-4 w-4" />}>
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-expanded={showFilters}
+            aria-controls="marketplace-filters"
+            onClick={() => setShowFilters((v) => !v)}
+            icon={<SlidersHorizontal className="h-4 w-4" aria-hidden="true" />}
+          >
             Filters {activeFilterCount > 0 && <Badge tone="emerald">{activeFilterCount}</Badge>}
           </Button>
         </div>
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[17rem_1fr]">
-        <aside className={`${showFilters ? "block" : "hidden"} lg:block`}>
+        <aside id="marketplace-filters" aria-label="Marketplace filters" className={`${showFilters ? "block" : "hidden"} lg:block`}>
           <Card className="sticky top-24 p-4">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-sm font-bold text-ivory">Refine results</h2>
@@ -293,8 +300,10 @@ function ProductsContent() {
             <div className="mt-4 space-y-4">
               <Field label="Keyword">
                 <div className="relative">
-                  <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ivory-mute" />
+                  <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ivory-mute" />
                   <Input
+                    type="search"
+                    aria-label="Filter by product, SKU, or supplier keyword"
                     value={activeQ}
                     onChange={(e) => update({ q: e.target.value })}
                     placeholder="Product, SKU, supplier"
@@ -304,7 +313,7 @@ function ProductsContent() {
               </Field>
 
               <Field label="Category">
-                <Select value={activeCategory} onChange={(e) => update({ category: e.target.value })}>
+                <Select aria-label="Filter by category" value={activeCategory} onChange={(e) => update({ category: e.target.value })}>
                   <option value="">All categories</option>
                   {categories.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -316,19 +325,19 @@ function ProductsContent() {
 
               <div className="grid grid-cols-2 gap-2">
                 <Field label="Min price">
-                  <Input type="number" min={0} value={filters.minPrice} onChange={(e) => update({ minPrice: e.target.value })} placeholder="0" />
+                  <Input type="number" min={0} aria-label="Minimum price" value={filters.minPrice} onChange={(e) => update({ minPrice: e.target.value })} placeholder="0" />
                 </Field>
                 <Field label="Max price">
-                  <Input type="number" min={0} value={filters.maxPrice} onChange={(e) => update({ maxPrice: e.target.value })} placeholder="Any" />
+                  <Input type="number" min={0} aria-label="Maximum price" value={filters.maxPrice} onChange={(e) => update({ maxPrice: e.target.value })} placeholder="Any" />
                 </Field>
               </div>
 
               <Field label="Maximum MOQ" hint="Only show products you can order in this quantity.">
-                <Input type="number" min={1} value={filters.maxMoq} onChange={(e) => update({ maxMoq: e.target.value })} placeholder="e.g. 100" />
+                <Input type="number" min={1} aria-label="Maximum minimum order quantity" value={filters.maxMoq} onChange={(e) => update({ maxMoq: e.target.value })} placeholder="e.g. 100" />
               </Field>
 
               <Field label="Minimum supplier rating">
-                <Select value={filters.minRating} onChange={(e) => update({ minRating: e.target.value })}>
+                <Select aria-label="Filter by minimum supplier rating" value={filters.minRating} onChange={(e) => update({ minRating: e.target.value })}>
                   <option value="">Any rating</option>
                   <option value="4">4★ & above</option>
                   <option value="3">3★ & above</option>
@@ -347,7 +356,7 @@ function ProductsContent() {
               </label>
 
               <Field label="Sort by">
-                <Select value={filters.sort} onChange={(e) => update({ sort: e.target.value })}>
+                <Select aria-label="Sort products" value={filters.sort} onChange={(e) => update({ sort: e.target.value })}>
                   {SORTS.map((s) => (
                     <option key={s.value} value={s.value}>
                       {s.label}
@@ -359,12 +368,12 @@ function ProductsContent() {
           </Card>
         </aside>
 
-        <section className="min-w-0">
+        <section aria-label="Product search results" className="min-w-0">
           {loading && <Loading label="Searching the marketplace…" />}
 
           {!loading && error && (
             <EmptyState
-              icon={<X className="h-8 w-8" />}
+              icon={<X className="h-8 w-8" aria-hidden="true" />}
               title="Could not load products"
               message={error}
               action={<Button onClick={reload}>Retry</Button>}
@@ -373,7 +382,7 @@ function ProductsContent() {
 
           {!loading && !error && data && data.items.length === 0 && (
             <EmptyState
-              icon={<Filter className="h-8 w-8" />}
+              icon={<Filter className="h-8 w-8" aria-hidden="true" />}
               title="No products match these filters"
               message="Try widening your price range, clearing the category filter or searching a different keyword."
               action={<Button variant="outline" onClick={resetFilters}>Clear filters</Button>}
