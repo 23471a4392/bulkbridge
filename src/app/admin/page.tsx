@@ -251,9 +251,17 @@ function AdminContent() {
 
   async function moderateProduct(status: "approved" | "rejected") {
     if (!moderation) return;
+    const note = moderationNote.trim();
+    if (status === "rejected" && note.length < 5) {
+      toast.error("Moderation reason required", "Provide at least 5 characters explaining the rejection.");
+      return;
+    }
     setBusy(`product-${moderation.product.id}`);
     try {
-      await api(`/api/products/${moderation.product.id}`, { method: "PATCH", body: { status, moderationNote: moderationNote } });
+      await api(`/api/products/${moderation.product.id}`, {
+        method: "PATCH",
+        body: { status, moderationNote: note },
+      });
       toast.success(status === "approved" ? "Product approved" : "Product rejected", "The supplier has been notified.");
       setModeration(null);
       setModerationNote("");
@@ -267,13 +275,23 @@ function AdminContent() {
 
   async function saveCategory(e: React.FormEvent) {
     e.preventDefault();
+    const cleanName = catForm.name.trim();
+    if (cleanName.length < 2) {
+      toast.error("Category name required", "Enter at least 2 characters.");
+      return;
+    }
+    const cleanPayload = {
+      name: cleanName,
+      description: catForm.description.trim(),
+      icon: catForm.icon.trim() || "Package",
+    };
     setBusy("cat");
     try {
       if (catModal?.mode === "edit" && catModal.cat) {
-        await api("/api/categories", { method: "PUT", body: { id: catModal.cat.id, ...catForm } });
+        await api("/api/categories", { method: "PUT", body: { id: catModal.cat.id, ...cleanPayload } });
         toast.success("Category updated");
       } else {
-        await api("/api/categories", { method: "POST", body: catForm });
+        await api("/api/categories", { method: "POST", body: cleanPayload });
         toast.success("Category created");
       }
       setCatModal(null);
@@ -688,7 +706,12 @@ function AdminContent() {
         footer={
           <>
             <Button variant="ghost" onClick={() => setModeration(null)}>Cancel</Button>
-            <Button variant={moderation?.status === "approved" ? "primary" : "danger"} loading={busy === `product-${moderation?.product.id}`} onClick={() => moderation && moderateProduct(moderation.status)}>
+            <Button
+              variant={moderation?.status === "approved" ? "primary" : "danger"}
+              disabled={moderation?.status === "rejected" && moderationNote.trim().length < 5}
+              loading={busy === `product-${moderation?.product.id}`}
+              onClick={() => moderation && moderateProduct(moderation.status)}
+            >
               Confirm {moderation?.status}
             </Button>
           </>
@@ -714,7 +737,21 @@ function AdminContent() {
         footer={
           <>
             <Button variant="ghost" onClick={() => setRejectUser(null)}>Cancel</Button>
-            <Button variant="danger" loading={busy === `user-${rejectUser?.id}`} onClick={() => rejectUser && actUser(rejectUser.id, { action: "reject", verificationNote: rejectNote }, "Verification rejected").then(() => setRejectUser(null))}>Reject verification</Button>
+            <Button
+              variant="danger"
+              disabled={rejectNote.trim().length < 5}
+              loading={busy === `user-${rejectUser?.id}`}
+              onClick={() =>
+                rejectUser &&
+                actUser(
+                  rejectUser.id,
+                  { action: "reject", verificationNote: rejectNote.trim() },
+                  "Verification rejected"
+                ).then(() => setRejectUser(null))
+              }
+            >
+              Reject verification
+            </Button>
           </>
         }>
         <Field label="Reason" required>
@@ -753,20 +790,31 @@ function AdminContent() {
 }
 
 function OverviewTab({ stats }: { stats: Stats }) {
+  const [activityQuery, setActivityQuery] = useState("");
+  const [activityEntity, setActivityEntity] = useState("");
   const c = stats.counts;
+  const entityOptions = Array.from(new Set(stats.activity.map((a) => a.entity))).sort();
+  const normalizedQuery = activityQuery.trim().toLowerCase();
+  const filteredActivity = stats.activity.filter((a) => {
+    if (activityEntity && a.entity !== activityEntity) return false;
+    if (!normalizedQuery) return true;
+    const haystack = `${a.action} ${a.entity} ${a.entityId ?? ""} ${a.meta ?? ""}`.toLowerCase();
+    return haystack.includes(normalizedQuery);
+  });
+
   return (
     <div className="space-y-6">
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Registered users" value={c.users} icon={<Users className="h-5 w-5" />} />
-        <Stat label="Live products" value={c.products} delta={`${c.pendingProducts} awaiting approval`} icon={<Boxes className="h-5 w-5" />} tone="gold" />
-        <Stat label="Orders processed" value={c.orders} delta={`AOV ${money(stats.revenue.avgOrderValue)}`} icon={<TrendingUp className="h-5 w-5" />} />
-        <Stat label="Gross merchandise value" value={money(stats.revenue.gross)} delta={`${money(stats.revenue.paid)} settled`} icon={<BadgeCheck className="h-5 w-5" />} tone="gold" />
+        <Stat label="Registered users" value={c.users} icon={<Users className="h-5 w-5" aria-hidden="true" />} />
+        <Stat label="Live products" value={c.products} delta={`${c.pendingProducts} awaiting approval`} icon={<Boxes className="h-5 w-5" aria-hidden="true" />} tone="gold" />
+        <Stat label="Orders processed" value={c.orders} delta={`AOV ${money(stats.revenue.avgOrderValue)}`} icon={<TrendingUp className="h-5 w-5" aria-hidden="true" />} />
+        <Stat label="Gross merchandise value" value={money(stats.revenue.gross)} delta={`${money(stats.revenue.paid)} settled`} icon={<BadgeCheck className="h-5 w-5" aria-hidden="true" />} tone="gold" />
       </div>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Pending verifications" value={c.pendingVerifications} icon={<ShieldCheck className="h-5 w-5" />} tone={c.pendingVerifications ? "danger" : "emerald"} />
-        <Stat label="Open complaints" value={c.openTickets} icon={<AlertTriangle className="h-5 w-5" />} tone={c.openTickets ? "gold" : "emerald"} />
-        <Stat label="Active quotations" value={c.activeQuotations} delta={`${c.quotations} all time`} icon={<MessageSquareQuote className="h-5 w-5" />} />
-        <Stat label="Average supplier rating" value={`${c.avgRating} ★`} delta={`${c.reviews} reviews`} icon={<BadgeCheck className="h-5 w-5" />} tone="neutral" />
+        <Stat label="Pending verifications" value={c.pendingVerifications} icon={<ShieldCheck className="h-5 w-5" aria-hidden="true" />} tone={c.pendingVerifications ? "danger" : "emerald"} />
+        <Stat label="Open complaints" value={c.openTickets} icon={<AlertTriangle className="h-5 w-5" aria-hidden="true" />} tone={c.openTickets ? "gold" : "emerald"} />
+        <Stat label="Active quotations" value={c.activeQuotations} delta={`${c.quotations} all time`} icon={<MessageSquareQuote className="h-5 w-5" aria-hidden="true" />} />
+        <Stat label="Average supplier rating" value={`${c.avgRating} ★`} delta={`${c.reviews} reviews`} icon={<BadgeCheck className="h-5 w-5" aria-hidden="true" />} tone="neutral" />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
@@ -794,14 +842,55 @@ function OverviewTab({ stats }: { stats: Stats }) {
           {stats.activity.length === 0 ? (
             <p className="text-xs text-ivory-mute">Audit entries appear as administrators moderate users and products.</p>
           ) : (
-            <ul className="space-y-2 text-xs">
-              {stats.activity.slice(0, 8).map((a) => (
-                <li key={a.id} className="flex items-start justify-between gap-2 border-b border-graphite-3 pb-2 last:border-0">
-                  <span className="text-ivory-dim"><strong className="text-ivory">{a.action}</strong> · {a.entity} {a.entityId ? `#${a.entityId}` : ""}</span>
-                  <span className="shrink-0 text-ivory-mute">{formatDateTime(a.createdAt)}</span>
-                </li>
-              ))}
-            </ul>
+            <>
+              <div className="mb-3 grid gap-2 sm:grid-cols-[1fr_7.5rem]">
+                <Input
+                  type="search"
+                  aria-label="Filter recent audit activity"
+                  value={activityQuery}
+                  onChange={(e) => setActivityQuery(e.target.value)}
+                  placeholder="Filter audit log…"
+                  className="h-8 text-xs"
+                />
+                <Select
+                  aria-label="Filter audit log by entity"
+                  value={activityEntity}
+                  onChange={(e) => setActivityEntity(e.target.value)}
+                  className="h-8 text-xs"
+                >
+                  <option value="">All entities</option>
+                  {entityOptions.map((entity) => (
+                    <option key={entity} value={entity}>
+                      {entity}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              {filteredActivity.length === 0 ? (
+                <div className="rounded-lg border border-graphite-3 bg-charcoal/40 p-3 text-xs text-ivory-mute">
+                  No audit entries match the current filter.{" "}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActivityQuery("");
+                      setActivityEntity("");
+                    }}
+                    className="font-semibold text-gold hover:underline"
+                  >
+                    Reset
+                  </button>
+                </div>
+              ) : (
+                <ul className="max-h-56 space-y-2 overflow-y-auto pr-1 text-xs">
+                  {filteredActivity.slice(0, 12).map((a) => (
+                    <li key={a.id} className="flex items-start justify-between gap-2 border-b border-graphite-3 pb-2 last:border-0">
+                      <span className="text-ivory-dim"><strong className="text-ivory">{a.action}</strong> · {a.entity} {a.entityId ? `#${a.entityId}` : ""}</span>
+                      <span className="shrink-0 text-ivory-mute">{formatDateTime(a.createdAt)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
           )}
         </Card>
       </div>
